@@ -1,26 +1,53 @@
 # Madux installer
 
-Madium (Windows Roblox executor) on Linux under Wine, packaged so it can be
-handed to someone else.
+Madium (a Windows Roblox executor) on Linux under Wine, packaged so it can be
+handed to someone else as one command.
 
 ## What it sets up
 
-- A Wine prefix with WebView2 and the VC++ runtimes
-- Madium 4.x through its own Windows installer
-- A local TLS bridge on `127.0.0.1:8443`: Madium's server certificate has an
-  empty subject field, which Wine's verifier rejects. The bridge presents a
-  certificate the prefix trusts and forwards to the real server, rewriting
-  URLs in both directions, so login / patch / update still hit the real thing.
-- A `madux` launcher that re-applies the Wine fixes every time it starts, so a
-  Madium self-update does not break the setup.
+- A Wine prefix with WebView2, .NET 8 desktop runtime, .NET Framework 4.8 and
+  the VC++ x86/x64 runtimes
+- The vkd3d DLLs Roblox's Direct3D path needs
+- Madium itself, through Madium's own Windows installer
+- A local TLS bridge on `127.0.0.1:8443`
+- A `madux` launcher and a desktop entry
+
+## Why there is a bridge
+
+Madium talks to its own server at `https://165.245.199.89`. That server's
+certificate has an **empty subject field**. Windows and Chromium accept it,
+but the certificate verifier the app uses through Wine rejects it, so every
+request fails with a generic "error sending request".
+
+The bridge fixes that without touching the real server:
+
+- it listens on `127.0.0.1:8443` with a certificate the prefix trusts
+- it forwards every request to `165.245.199.89:443`
+- it rewrites the host header on the way out, and rewrites
+  `165.245.199.89` URLs back to the bridge on the way in, so downloads,
+  login, patching and updates all still come from the real server
+
+The installer adds the bridge certificate to the prefix's stores, and the
+launcher starts the bridge automatically.
+
+## Why the launcher re-patches
+
+Madium updates replace `Bin/Madium.exe`, which throws away three fixes:
+
+1. the server URL pointed at the bridge
+2. `--no-sandbox` for WebView2 (the Chromium sandbox does not work under Wine)
+3. `--remote-debugging-port=9222` for WebView2 (debugging, optional)
+
+The `madux` launcher re-applies them on every start, so a Madium self-update
+does not break the install. Same-length byte swaps, so the PE stays intact,
+and a copy of the untouched exe is kept as `Madium.exe.orig` the first time.
 
 ## Requirements
 
 - Linux x86_64, ~5 GB free disk
 - `python3`, `curl`, `unzip`, `tar`
-- Wine. Recommended: a Proton GE tree (e.g. GE-Proton11), pointed at with
-  `MADUX_PROTON=/path/to/GE-Proton11-19-x86_64`. System Wine usually works too.
-- The Madium installer exe (`Installer-*.exe`)
+- Wine. Recommended: a Proton GE tree (e.g. GE-Proton11), selected with
+  `MADUX_PROTON=/path/to/GE-Proton11-19-x86_64`. System Wine usually works.
 
 ## Install
 
@@ -29,22 +56,41 @@ handed to someone else.
 ```
 
 No exe needed: the script asks the Madium server for the current installer
-version and downloads it (checksum-pinned for 1.1.2). You can still pass a
-local installer: `./install.sh /path/to/Installer.exe`.
+version and downloads it (checksum-pinned for 1.1.2). A local installer is
+still accepted: `./install.sh /path/to/Installer.exe`.
 
 During the installer window choose **Express installation**. The script waits
 for it to finish.
 
-Then launch `madux` (or the Madux menu entry), log in, and install/launch
-Roblox from inside Madium.
+## After install
 
-## Notes
+1. Launch `madux` (or the Madux menu entry)
+2. Log in
+3. Install / launch Roblox from inside Madium
 
-- Roblox itself is installed and patched by Madium, not by this script.
-- If the Madium installer shows its own dependency screen and it errors, that is
-  fine: this script already installed WebView2, .NET 8, .NET 4.8 and the VC++
-  runtimes into the prefix before starting it.
-- Madium updates replace its exe; the launcher re-patches it on the next
-  start automatically.
-- The WebView2 UI is the finicky part under Wine. If the window is black,
-  the launcher/prefix settings are the place to look.
+## Updating
+
+Nothing to do. Madium can update itself; the next `madux` start re-patches the
+new exe. Roblox versions are downloaded and patched by Madium.
+
+## Troubleshooting
+
+- **Black app window**: WebView2 under Wine is the fragile part. Try a
+  different WebView2 runtime, a fresh prefix, or a different Wine/Proton
+  build.
+- **Server unreachable inside the app**: check the bridge is up
+  (`ss -ltn | grep 8443`) and that the exe is patched
+  (`python3 bridge/patch_madium.py /path/to/Madium.exe`).
+- **Roblox closes before a window**: missing vkd3d DLLs in the prefix, or the
+  Roblox build is not the one Madium patched.
+- **Installer dependency screen errors**: ignore it, the script already
+  installed those runtimes.
+
+## Files
+
+- `install.sh` - the installer
+- `bridge/proxy.py` - the TLS bridge
+- `bridge/patch_madium.py` - re-applies the exe fixes
+- `bridge/*.pem`, `bridge/*.key` - the local bridge certificate
+- `bridge/ca-*.reg` - certificate store entries for the prefix
+- `madium-favicon.png` - menu icon
