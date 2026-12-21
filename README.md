@@ -52,7 +52,7 @@ and a copy of the untouched exe is kept as `Madium.exe.orig` the first time.
 ## Install
 
 ```bash
-./install.sh
+curl -fsSL https://raw.githubusercontent.com/Mridostuff/madux/main/install.sh | bash
 ```
 
 No exe needed: the script asks the Madium server for the current installer
