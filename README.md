@@ -25,8 +25,12 @@ handed to someone else.
 ## Install
 
 ```bash
-./install.sh /path/to/Installer-1.1.2.exe
+./install.sh
 ```
+
+No exe needed: the script asks the Madium server for the current installer
+version and downloads it (checksum-pinned for 1.1.2). You can still pass a
+local installer: `./install.sh /path/to/Installer.exe`.
 
 During the installer window choose **Express installation**. The script waits
 for it to finish.

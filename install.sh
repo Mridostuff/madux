@@ -4,6 +4,7 @@
 # app after every Madium update.
 #
 # Usage:
+#   ./install.sh                 # downloads the Madium installer from the server
 #   ./install.sh /path/to/Installer-1.1.2.exe
 #
 # Optional environment:
@@ -23,9 +24,6 @@ INSTALLER="${1:-}"
 
 log() { printf '[madux] %s\n' "$*"; }
 die() { printf '[madux] error: %s\n' "$*" >&2; exit 1; }
-
-[ -n "$INSTALLER" ] || die "pass the Madium installer exe: ./install.sh Installer-1.1.2.exe"
-[ -f "$INSTALLER" ] || die "installer not found: $INSTALLER"
 
 for tool in python3 curl unzip tar; do
     command -v "$tool" >/dev/null || die "missing required tool: $tool"
@@ -49,6 +47,26 @@ if [ -x "$PROTON/files/bin/wine" ]; then
 fi
 
 mkdir -p "$MADUX_HOME" "$CACHE" "$BRIDGE_DIR"
+
+# --- Madium installer -----------------------------------------------------
+if [ -z "$INSTALLER" ] || [ ! -f "$INSTALLER" ]; then
+    INSTALLER="$(ls "$CACHE"/Installer-*.exe 2>/dev/null | sort -V | tail -1 || true)"
+    if [ -z "$INSTALLER" ]; then
+        VER="$(curl -sk -m 15 https://165.245.199.89/endpoints/madiumversion \
+            | python3 -c 'import json,sys; print(json.load(sys.stdin)["Versions"]["Installer"])' 2>/dev/null || echo 1.1.2)"
+        INSTALLER="$CACHE/Installer-$VER.exe"
+        log "downloading Madium installer $VER"
+        curl -skL --retry 3 -m 300 -o "$INSTALLER" "https://165.245.199.89/Installer-$VER.exe" \
+            || die "couldn't download the Madium installer"
+    fi
+fi
+[ -f "$INSTALLER" ] || die "Madium installer not found"
+if [ "$(basename "$INSTALLER")" = "Installer-1.1.2.exe" ]; then
+    SUM="$(python3 -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "$INSTALLER")"
+    [ "$SUM" = "9d5b3be1f5525dc84ae008563f0131e6c1af40f9c73febdd4746aec078359bee" ] \
+        || die "installer checksum mismatch"
+fi
+log "installer: $INSTALLER"
 
 # --- prefix ---------------------------------------------------------------
 if [ ! -d "$PREFIX/drive_c" ]; then
