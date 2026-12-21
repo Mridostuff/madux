@@ -15,6 +15,16 @@
 set -euo pipefail
 
 SRC="$(cd "$(dirname "$0")" && pwd)"
+REPO_SLUG="${MADUX_REPO:-Mridostuff/madux}"
+# When piped (curl ... | bash) there are no sibling files next to the script.
+# Fetch the repo once into a temp dir and run from there.
+if [ ! -d "$SRC/bridge" ]; then
+    TMP_SRC="$(mktemp -d)"
+    trap 'rm -rf "$TMP_SRC"' EXIT
+    curl -fsSL "https://github.com/$REPO_SLUG/archive/refs/heads/main.tar.gz" \
+        | tar -xz -C "$TMP_SRC"
+    SRC="$TMP_SRC/madux-main"
+fi
 MADUX_HOME="${MADUX_HOME:-$HOME/.local/share/madux}"
 PREFIX="${MADUX_PREFIX:-$MADUX_HOME/prefix}"
 PROTON="${MADUX_PROTON:-$MADUX_HOME/proton/GE-Proton11-19-x86_64}"
