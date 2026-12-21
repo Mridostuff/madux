@@ -37,6 +37,9 @@ Roblox from inside Madium.
 ## Notes
 
 - Roblox itself is installed and patched by Madium, not by this script.
+- If the Madium installer shows its own dependency screen and it errors, that is
+  fine: this script already installed WebView2, .NET 8, .NET 4.8 and the VC++
+  runtimes into the prefix before starting it.
 - Madium updates replace its exe; the launcher re-patches it on the next
   start automatically.
 - The WebView2 UI is the finicky part under Wine. If the window is black,

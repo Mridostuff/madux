@@ -68,14 +68,26 @@ fetch() { # url dest
 VC_X64="$CACHE/vc_redist.x64.exe"
 VC_X86="$CACHE/vc_redist.x86.exe"
 WEBVIEW="$CACHE/webview2.exe"
+DOTNET="$CACHE/dotnet-8.exe"
+NET48="$CACHE/net48.exe"
 fetch "https://aka.ms/vc14/vc_redist.x64.exe" "$VC_X64"
 fetch "https://aka.ms/vc14/vc_redist.x86.exe" "$VC_X86"
 fetch "https://go.microsoft.com/fwlink/p/?LinkId=2124703" "$WEBVIEW"
+fetch "https://aka.ms/dotnet/8.0/windowsdesktop-runtime-win-x64.exe" "$DOTNET"
+fetch "https://go.microsoft.com/fwlink/?linkid=2088631" "$NET48"
 
-log "installing WebView2 and VC++ runtimes (this is quiet, give it a minute)"
+log "installing WebView2, .NET and VC++ runtimes (quiet, give it a few minutes)"
 "$WINE" "$WEBVIEW" /silent /install >/dev/null 2>&1 || true
+"$WINE" "$DOTNET" /install /quiet /norestart >/dev/null 2>&1 || true
+"$WINE" "$NET48" /q /norestart >/dev/null 2>&1 || true
 "$WINE" "$VC_X64" /install /quiet /norestart >/dev/null 2>&1 || true
 "$WINE" "$VC_X86" /install /quiet /norestart >/dev/null 2>&1 || true
+
+# Roblox's Direct3D path needs the vkd3d DLLs that Proton ships.
+if [ -d "$PROTON/files/lib/vkd3d/x86_64-windows" ]; then
+    cp "$PROTON/files/lib/vkd3d/x86_64-windows/"*.dll "$PREFIX/drive_c/windows/system32/" 2>/dev/null || true
+    cp "$PROTON/files/lib/vkd3d/i386-windows/"*.dll "$PREFIX/drive_c/windows/syswow64/" 2>/dev/null || true
+fi
 
 # --- Madium -----------------------------------------------------------------
 if [ ! -f "$MADIUM_EXE" ]; then
