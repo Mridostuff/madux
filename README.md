@@ -68,6 +68,23 @@ still accepted: `./install.sh /path/to/Installer.exe`.
 During the installer window choose **Express installation**. The script waits
 for it to finish.
 
+## If the app window is black
+
+That is WebView2 failing to draw under Wine, not Madium itself. The
+known-good WebView2 runtime is `147.0.3912.98`; newer ones can render the
+window black. If you already have an older runtime, point the installer at it:
+
+```bash
+MADUX_WEBVIEW2_DIR=/path/to/EdgeWebView/Application/147.0.3912.98 \
+  curl -fsSL https://raw.githubusercontent.com/Mridostuff/madux/main/install.sh | bash
+```
+
+The launcher then exports `WEBVIEW2_BROWSER_EXECUTABLE_FOLDER` for that
+runtime, and it passes `--disable-gpu` to WebView2 by default (override with
+`WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`). If you have no older runtime to
+point at, try the newest one with those flags first, then a fresh prefix or a
+different Wine/Proton build.
+
 ## After install
 
 1. Launch `madux` (or the Madux menu entry)
@@ -81,14 +98,8 @@ new exe. Roblox versions are downloaded and patched by Madium.
 
 ## Troubleshooting
 
-- **Black app window**: WebView2 under Wine is the fragile part. Newer
-  WebView2 runtimes are the usual cause. Install an older runtime (147.0.3912.98
-  is the known-good one), then re-run the installer with
-  `MADUX_WEBVIEW2_DIR=/path/to/EdgeWebView/Application/<version>` - the
-  launcher pins it via `WEBVIEW2_BROWSER_EXECUTABLE_FOLDER`. The launcher also
-  passes `--disable-gpu` by default; override with
-  `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`. A fresh prefix or a different
-  Wine/Proton build helps too.
+- **Black app window**: see
+  [If the app window is black](#if-the-app-window-is-black).
 - **Server unreachable inside the app**: check the bridge is up
   (`ss -ltn | grep 8443`) and that the exe is patched
   (`python3 bridge/patch_madium.py /path/to/Madium.exe`).
