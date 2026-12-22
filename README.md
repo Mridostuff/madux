@@ -64,8 +64,8 @@ curl -fsSL https://raw.githubusercontent.com/Mridostuff/madux/main/install.sh | 
 ```
 
 Run it again at any time: it prints what is installed, only installs what is
-missing, asks before reinstalling Madium, asks before installing missing
-dependencies, and offers to open Madux at the end.
+missing, asks before installing Madium (or reinstalling it), asks before
+installing missing dependencies, and offers to open Madux at the end.
 
 - No exe needed: the script asks the Madium server for the current installer
   version and downloads it (checksum-pinned for 1.1.2). A local installer is
