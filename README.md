@@ -68,6 +68,19 @@ still accepted: `./install.sh /path/to/Installer.exe`.
 During the installer window choose **Express installation**. The script waits
 for it to finish.
 
+The script doubles as a fixer: run it again at any time. It only installs what
+is missing, asks before reinstalling Madium, asks before installing missing
+dependencies, and offers to open Madux when it's done.
+
+## Check what is installed
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Mridostuff/madux/main/install.sh | bash -s -- --check
+```
+
+Prints the status of wine, the prefix, Madium, WebView2, .NET, VC++, the
+bridge and the launcher, and changes nothing. Locally: `./install.sh --check`.
+
 ## If the app window is black
 
 That is WebView2 failing to draw under Wine, not Madium itself. The
