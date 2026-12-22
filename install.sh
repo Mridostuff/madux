@@ -196,10 +196,10 @@ fi
 MADIUM_DIR="$PREFIX/drive_c/users/${USER}/AppData/Local/Madium"
 MADIUM_EXE="$MADIUM_DIR/Bin/Madium.exe"
 
-# --- check mode -----------------------------------------------------------
-if [ "$MODE" = "check" ]; then
+# --- status -----------------------------------------------------------------
+# Prints what is installed. Returns 0 when nothing is missing.
+status_report() {
     ISSUES=()
-    log "check (nothing is changed in this mode)"
     if [ -z "${WINE:-}" ]; then
         log "wine: not found"
         ISSUES+=("wine")
@@ -271,13 +271,26 @@ if [ "$MODE" = "check" ]; then
         ISSUES+=("launcher")
     fi
 
-    if [ "${#ISSUES[@]}" -eq 0 ]; then
+    [ "${#ISSUES[@]}" -eq 0 ]
+}
+
+if [ "$MODE" = "check" ]; then
+    log "check (nothing is changed in this mode)"
+    if status_report; then
         log "everything is installed. open madux now."
     else
-        log "missing or needs attention: ${ISSUES[*]}"
+        log "missing or needs attention: ${ISSUES[*]:-}"
         log "run the installer again (without --check) to fix them"
     fi
     exit 0
+fi
+
+# One command for both: show the state first, then fix what is missing.
+log "what is installed:"
+if status_report; then
+    log "everything is installed."
+else
+    log "missing or needs attention: ${ISSUES[*]:-}"
 fi
 
 # --- Madium installer -----------------------------------------------------

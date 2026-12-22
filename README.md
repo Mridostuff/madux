@@ -68,9 +68,10 @@ still accepted: `./install.sh /path/to/Installer.exe`.
 During the installer window choose **Express installation**. The script waits
 for it to finish.
 
-The script doubles as a fixer: run it again at any time. It only installs what
-is missing, asks before reinstalling Madium, asks before installing missing
-dependencies, and offers to open Madux when it's done.
+The script doubles as a fixer: run it again at any time. It first prints what
+is installed, then only installs what is missing, asks before reinstalling
+Madium, asks before installing missing dependencies, and offers to open Madux
+when it's done.
 
 ## Check what is installed
 
