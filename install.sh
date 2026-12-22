@@ -12,6 +12,14 @@
 #   MADUX_PREFIX  wine prefix         (default $MADUX_HOME/prefix)
 #   MADUX_PROTON  Proton GE tree     (default $MADUX_HOME/proton/GE-Proton11-19-x86_64)
 #   MADUX_WINE    wine binary        (default $MADUX_PROTON/files/bin/wine, else wine)
+#   MADUX_YES     set to 1 to answer yes to every prompt (unattended installs)
+#   MADUX_WEBVIEW2_DIR           existing WebView2 runtime to pin for the
+#                                launcher (the fix for a black app window)
+#   MADUX_WEBVIEW2_KNOWN_GOOD    newest WebView2 verified under Wine
+#   MADUX_WEBVIEW2_MIN_SUPPORTED oldest WebView2 we accept without asking
+#
+# Dependencies (WebView2, .NET, VC++) are checked first and only installed
+# when missing. An old/unsupported WebView2 asks before updating.
 set -euo pipefail
 
 SRC="$(cd "$(dirname "$0")" && pwd)"
@@ -39,14 +47,106 @@ for tool in python3 curl unzip tar; do
     command -v "$tool" >/dev/null || die "missing required tool: $tool"
 done
 
+mkdir -p "$MADUX_HOME" "$CACHE" "$BRIDGE_DIR"
+
+# >>> helpers
+ask() { # "question" [default] -> exit 0 for yes. Reads the terminal, not
+    # stdin, so prompts still work when this script is piped into bash.
+    local question="$1" default="${2:-n}" answer=""
+    if [ "${MADUX_YES:-0}" = "1" ]; then
+        return 0
+    fi
+    if { true </dev/tty; } 2>/dev/null; then
+        printf '[madux] %s ' "$question" >/dev/tty
+        read -r answer </dev/tty || true
+    else
+        printf '[madux] %s (no terminal, assuming %s)\n' "$question" "$default"
+    fi
+    case "${answer:-$default}" in
+        [yY]*) return 0 ;;
+    esac
+    return 1
+}
+
+version_lt() { # a b -> true when a is older than b
+    [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -n1)" = "$2" ]
+}
+
+newest_version() { # dir [grep pattern]
+    [ -d "$1" ] || return 0
+    ls -1 "$1" 2>/dev/null | grep -E "${2:-^[0-9]+(\.[0-9]+)+$}" | sort -V | tail -n1 || true
+}
+
+# Newest WebView2 that is known to render under Wine. Newer ones are known to
+# show a black window.
+WEBVIEW2_KNOWN_GOOD="${MADUX_WEBVIEW2_KNOWN_GOOD:-147.0.3912.98}"
+# Oldest WebView2 still supported by Microsoft; below it we offer an update.
+WEBVIEW2_MIN_SUPPORTED="${MADUX_WEBVIEW2_MIN_SUPPORTED:-109.0.1518.0}"
+WEBVIEW2_ROOT="$PREFIX/drive_c/Program Files (x86)/Microsoft/EdgeWebView/Application"
+DOTNET_ROOT="$PREFIX/drive_c/Program Files/dotnet/shared/Microsoft.WindowsDesktop.App"
+
+webview2_version() { newest_version "$WEBVIEW2_ROOT"; }
+dotnet_version() { newest_version "$DOTNET_ROOT"; }
+
+net48_release() {
+    local raw
+    raw="$("$WINE" reg query 'HKLM\Software\Microsoft\NET Framework Setup\NDP\v4\Full' /v Release 2>/dev/null \
+        | tr -d '\r' | awk '/Release/ { print $NF; exit }')" || raw=""
+    case "$raw" in
+        0x*|0X*) printf '%d\n' "$raw" 2>/dev/null || true ;;
+        *) printf '%s\n' "$raw" ;;
+    esac
+}
+
+vc_installed() {
+    [ -f "$PREFIX/drive_c/windows/system32/msvcp140.dll" ] \
+        && [ -f "$PREFIX/drive_c/windows/system32/vcruntime140.dll" ]
+}
+
+fetch_proton() { # download the newest GE-Proton11 release next to $PROTON
+    local url extracted
+    url="$(curl -fsSL -m 30 https://api.github.com/repos/GloriousEggroll/proton-ge-custom/releases 2>/dev/null \
+        | python3 -c '
+import json, sys
+for release in json.load(sys.stdin):
+    if not release.get("tag_name", "").startswith("GE-Proton11"):
+        continue
+    for asset in release.get("assets", []):
+        name = asset.get("name", "")
+        if name.startswith("GE-Proton") and name.endswith(".tar.gz"):
+            print(asset["browser_download_url"])
+            raise SystemExit
+' 2>/dev/null)" || url=""
+    [ -n "$url" ] || { log "no GE-Proton11 download found"; return 1; }
+    log "downloading $url"
+    curl -fL --retry 3 -o "$CACHE/proton.tar.gz" "$url" || return 1
+    mkdir -p "$(dirname "$PROTON")"
+    tar -xzf "$CACHE/proton.tar.gz" -C "$(dirname "$PROTON")" || return 1
+    if [ ! -x "$PROTON/files/bin/wine" ]; then
+        extracted="$(find "$(dirname "$PROTON")" -maxdepth 1 -type d -name 'GE-Proton11*' | sort -V | tail -n1)"
+        [ -n "$extracted" ] && PROTON="$extracted"
+    fi
+    [ -x "$PROTON/files/bin/wine" ]
+}
+# <<< helpers
+
+# Prefer GE-Proton's Wine: plain Wine is what breaks WebView2 rendering.
 if [ -n "${MADUX_WINE:-}" ]; then
     WINE="$MADUX_WINE"
 elif [ -x "$PROTON/files/bin/wine" ]; then
     WINE="$PROTON/files/bin/wine"
-elif command -v wine >/dev/null; then
-    WINE="$(command -v wine)"
 else
-    die "no wine found. Install wine, or put a Proton GE tree at $PROTON"
+    WINE="$(command -v wine || true)"
+    if [ -n "$WINE" ]; then
+        log "warning: no GE-Proton at $PROTON, using system wine: $WINE"
+        log "warning: plain Wine often renders the app window black"
+    fi
+    if [ -z "${MADUX_PROTON:-}" ] \
+        && ask "Download GE-Proton (~500 MB) for better WebView2 compatibility? [y/N]" n; then
+        fetch_proton || die "couldn't download GE-Proton"
+        WINE="$PROTON/files/bin/wine"
+    fi
+    [ -n "$WINE" ] || die "no wine found. Install wine, or set MADUX_PROTON to a Proton GE tree"
 fi
 log "using wine: $WINE"
 
@@ -55,8 +155,6 @@ export WINEARCH=win64
 if [ -x "$PROTON/files/bin/wine" ]; then
     export LD_LIBRARY_PATH="$PROTON/files/lib/x86_64-linux-gnu:$PROTON/files/lib/i386-linux-gnu${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 fi
-
-mkdir -p "$MADUX_HOME" "$CACHE" "$BRIDGE_DIR"
 
 # --- Madium installer -----------------------------------------------------
 if [ -z "$INSTALLER" ] || [ ! -f "$INSTALLER" ]; then
@@ -89,6 +187,7 @@ MADIUM_DIR="$PREFIX/drive_c/users/${USER}/AppData/Local/Madium"
 MADIUM_EXE="$MADIUM_DIR/Bin/Madium.exe"
 
 # --- dependencies ---------------------------------------------------------
+# Every dependency is checked first: an installed component is left alone.
 fetch() { # url dest
     [ -f "$2" ] || curl -fsSL --retry 3 -o "$2" "$1"
 }
@@ -98,18 +197,77 @@ VC_X86="$CACHE/vc_redist.x86.exe"
 WEBVIEW="$CACHE/webview2.exe"
 DOTNET="$CACHE/dotnet-8.exe"
 NET48="$CACHE/net48.exe"
-fetch "https://aka.ms/vc14/vc_redist.x64.exe" "$VC_X64"
-fetch "https://aka.ms/vc14/vc_redist.x86.exe" "$VC_X86"
-fetch "https://go.microsoft.com/fwlink/p/?LinkId=2124703" "$WEBVIEW"
-fetch "https://aka.ms/dotnet/8.0/windowsdesktop-runtime-win-x64.exe" "$DOTNET"
-fetch "https://go.microsoft.com/fwlink/?linkid=2088631" "$NET48"
 
-log "installing WebView2, .NET and VC++ runtimes (quiet, give it a few minutes)"
-"$WINE" "$WEBVIEW" /silent /install >/dev/null 2>&1 || true
-"$WINE" "$DOTNET" /install /quiet /norestart >/dev/null 2>&1 || true
-"$WINE" "$NET48" /q /norestart >/dev/null 2>&1 || true
-"$WINE" "$VC_X64" /install /quiet /norestart >/dev/null 2>&1 || true
-"$WINE" "$VC_X86" /install /quiet /norestart >/dev/null 2>&1 || true
+# WebView2
+WV2_VER="$(webview2_version)"
+if [ -z "$WV2_VER" ]; then
+    log "WebView2: not installed, installing"
+    fetch "https://go.microsoft.com/fwlink/p/?LinkId=2124703" "$WEBVIEW"
+    "$WINE" "$WEBVIEW" /silent /install >/dev/null 2>&1 || true
+elif version_lt "$WV2_VER" "$WEBVIEW2_MIN_SUPPORTED"; then
+    log "WebView2: $WV2_VER is old/unsupported (minimum $WEBVIEW2_MIN_SUPPORTED)"
+    if ask "WebView2 $WV2_VER is old/unsupported. Uninstall and update it? [y/N]" n; then
+        fetch "https://go.microsoft.com/fwlink/p/?LinkId=2124703" "$WEBVIEW"
+        log "WebView2: updating (the bootstrapper replaces the old runtime)"
+        "$WINE" "$WEBVIEW" /silent /install >/dev/null 2>&1 || true
+    else
+        log "WebView2: keeping $WV2_VER"
+    fi
+else
+    log "WebView2: $WV2_VER already installed"
+fi
+
+WV2_VER="$(webview2_version)"
+if [ -n "$WV2_VER" ] && version_lt "$WEBVIEW2_KNOWN_GOOD" "$WV2_VER"; then
+    log "WebView2: $WV2_VER is newer than the known-good $WEBVIEW2_KNOWN_GOOD."
+    log "WebView2: newer runtimes can render the app window black under Wine."
+    log "WebView2: if it does, point MADUX_WEBVIEW2_DIR at an older runtime and re-run."
+fi
+
+# Optional pin used by the launcher (fixes a black window).
+WV2_PIN="${MADUX_WEBVIEW2_DIR:-}"
+if [ -z "$WV2_PIN" ] && [ -f "$MADUX_HOME/webview2-dir" ]; then
+    WV2_PIN="$(cat "$MADUX_HOME/webview2-dir")"
+fi
+if [ -n "$WV2_PIN" ]; then
+    if [ -d "$WV2_PIN" ]; then
+        printf '%s\n' "$WV2_PIN" > "$MADUX_HOME/webview2-dir"
+        log "WebView2: launcher will pin $WV2_PIN"
+    else
+        log "WebView2: ignoring $WV2_PIN (not a directory)"
+    fi
+fi
+
+# .NET desktop runtime
+DOTNET_VER="$(dotnet_version)"
+if [ -n "$DOTNET_VER" ]; then
+    log ".NET desktop runtime: $DOTNET_VER already installed"
+else
+    log ".NET desktop runtime: installing"
+    fetch "https://aka.ms/dotnet/8.0/windowsdesktop-runtime-win-x64.exe" "$DOTNET"
+    "$WINE" "$DOTNET" /install /quiet /norestart >/dev/null 2>&1 || true
+fi
+
+# .NET Framework 4.8
+NET48_VER="$(net48_release || true)"
+if [ -n "$NET48_VER" ] && [ "$NET48_VER" -ge 528040 ] 2>/dev/null; then
+    log ".NET Framework: 4.8 already installed (release $NET48_VER)"
+else
+    log ".NET Framework 4.8: installing"
+    fetch "https://go.microsoft.com/fwlink/?linkid=2088631" "$NET48"
+    "$WINE" "$NET48" /q /norestart >/dev/null 2>&1 || true
+fi
+
+# VC++ x64/x86
+if vc_installed; then
+    log "VC++ runtime: already installed"
+else
+    log "VC++ runtime: installing"
+    fetch "https://aka.ms/vc14/vc_redist.x64.exe" "$VC_X64"
+    fetch "https://aka.ms/vc14/vc_redist.x86.exe" "$VC_X86"
+    "$WINE" "$VC_X64" /install /quiet /norestart >/dev/null 2>&1 || true
+    "$WINE" "$VC_X86" /install /quiet /norestart >/dev/null 2>&1 || true
+fi
 
 # Roblox's Direct3D path needs the vkd3d DLLs that Proton ships.
 if [ -d "$PROTON/files/lib/vkd3d/x86_64-windows" ]; then
@@ -157,6 +315,16 @@ cat > "$LAUNCHER" <<LAUNCH
 export WINEPREFIX="$PREFIX"
 export WINEARCH=win64
 export MADUX_BRIDGE="$BRIDGE_DIR"
+MADUX_HOME="$MADUX_HOME"
+if [ -f "\$MADUX_HOME/webview2-dir" ]; then
+    WV2="\$(cat "\$MADUX_HOME/webview2-dir")"
+    if [ -d "\$WV2" ]; then
+        export WEBVIEW2_BROWSER_EXECUTABLE_FOLDER="Z:\$(printf '%s' "\$WV2" | tr '/' '\\\\')"
+    fi
+fi
+# WebView2 under Wine draws in software; GPU compositing is what turns the
+# window black on many drivers. Override by exporting your own value.
+export WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="\${WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:---disable-gpu}"
 PROTON="$PROTON"
 if [ -x "\$PROTON/files/bin/wine" ]; then
     export LD_LIBRARY_PATH="\$PROTON/files/lib/x86_64-linux-gnu:\$PROTON/files/lib/i386-linux-gnu\${LD_LIBRARY_PATH:+:\$LD_LIBRARY_PATH}"

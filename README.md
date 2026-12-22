@@ -6,7 +6,8 @@ handed to someone else as one command.
 ## What it sets up
 
 - A Wine prefix with WebView2, .NET 8 desktop runtime, .NET Framework 4.8 and
-  the VC++ x86/x64 runtimes
+  the VC++ x86/x64 runtimes (each one is checked first and only installed
+  when missing; an old/unsupported WebView2 asks before updating)
 - The vkd3d DLLs Roblox's Direct3D path needs
 - Madium itself, through Madium's own Windows installer
 - A local TLS bridge on `127.0.0.1:8443`
@@ -47,7 +48,12 @@ and a copy of the untouched exe is kept as `Madium.exe.orig` the first time.
 - Linux x86_64, ~5 GB free disk
 - `python3`, `curl`, `unzip`, `tar`
 - Wine. Recommended: a Proton GE tree (e.g. GE-Proton11), selected with
-  `MADUX_PROTON=/path/to/GE-Proton11-19-x86_64`. System Wine usually works.
+  `MADUX_PROTON=/path/to/GE-Proton11-19-x86_64`. If none is found the script
+  offers to download GE-Proton11 (~500 MB) and otherwise falls back to system
+  Wine.
+
+Prompts read from the terminal, so they still work with the piped one-liner.
+`MADUX_YES=1` answers yes to every prompt for an unattended install.
 
 ## Install
 
@@ -75,9 +81,14 @@ new exe. Roblox versions are downloaded and patched by Madium.
 
 ## Troubleshooting
 
-- **Black app window**: WebView2 under Wine is the fragile part. Try a
-  different WebView2 runtime, a fresh prefix, or a different Wine/Proton
-  build.
+- **Black app window**: WebView2 under Wine is the fragile part. Newer
+  WebView2 runtimes are the usual cause. Install an older runtime (147.0.3912.98
+  is the known-good one), then re-run the installer with
+  `MADUX_WEBVIEW2_DIR=/path/to/EdgeWebView/Application/<version>` - the
+  launcher pins it via `WEBVIEW2_BROWSER_EXECUTABLE_FOLDER`. The launcher also
+  passes `--disable-gpu` by default; override with
+  `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`. A fresh prefix or a different
+  Wine/Proton build helps too.
 - **Server unreachable inside the app**: check the bridge is up
   (`ss -ltn | grep 8443`) and that the exe is patched
   (`python3 bridge/patch_madium.py /path/to/Madium.exe`).
