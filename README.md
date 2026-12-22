@@ -57,31 +57,38 @@ Prompts read from the terminal, so they still work with the piped one-liner.
 
 ## Install
 
-One command - it is the installer and the fixer:
-
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Mridostuff/madux/main/install.sh | bash
 ```
 
-Run it again at any time: it prints what is installed, only installs what is
-missing, asks before installing Madium (or reinstalling it), asks before
-installing missing dependencies, and offers to open Madux at the end.
+Installs what is missing and leaves what is already there alone - no
+questions. Re-running it is safe.
 
 - No exe needed: the script asks the Madium server for the current installer
   version and downloads it (checksum-pinned for 1.1.2). A local installer is
   still accepted: `./install.sh /path/to/Installer.exe`.
 - During the installer window choose **Express installation**. The script
   waits for it to finish.
-- Read-only report: append `--check` to the same command
-  (`... | bash -s -- --check`).
+
+## Check and fix (asks first)
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Mridostuff/madux/main/install.sh | bash -s -- --check
+```
+
+Checks the real versions on your system - WebView2, .NET 8 desktop, .NET
+Framework 4.8, VC++, GE-Proton and Madium - and asks before installing or
+updating each missing or outdated one (and before reinstalling Madium if it is
+already installed).
+
 - `MADUX_YES=1` answers yes to every prompt.
 - **Black app window**: that is WebView2 failing to draw under Wine, not
   Madium itself. The known-good WebView2 runtime is `147.0.3912.98`; newer
-  ones can render the window black. If you already have an older runtime,
-  run the same command with
-  `MADUX_WEBVIEW2_DIR=/path/to/EdgeWebView/Application/147.0.3912.98`
-  in front. The launcher then pins that runtime and passes `--disable-gpu`
-  to WebView2 (override with `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`).
+  ones can render the window black. If you already have an older runtime, add
+  `MADUX_WEBVIEW2_DIR=/path/to/EdgeWebView/Application/147.0.3912.98` in
+  front of either command. The launcher then pins that runtime and passes
+  `--disable-gpu` to WebView2 (override with
+  `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`).
 
 ## After install
 

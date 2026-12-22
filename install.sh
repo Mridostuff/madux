@@ -4,8 +4,8 @@
 # app after every Madium update.
 #
 # Usage:
-#   ./install.sh                 # installs what is missing, fixes what is broken
-#   ./install.sh --check         # only reports what is installed, changes nothing
+#   ./install.sh                 # installs what is missing, no questions
+#   ./install.sh --check         # checks what you have and asks before installing/updating
 #   ./install.sh /path/to/Installer-1.1.2.exe
 #
 # Optional environment:
@@ -36,8 +36,8 @@ done
 if [ "$MODE" = "help" ]; then
     cat <<'USAGE'
 Madux installer
-  install.sh              install, or re-run to fix or complete an install
-  install.sh --check      report what is installed, change nothing
+  install.sh              install what is missing (no questions)
+  install.sh --check      check what you have and ask before installing/updating
   install.sh /path/to/Installer.exe   use a local Madium installer
 Environment: MADUX_HOME MADUX_PREFIX MADUX_PROTON MADUX_WINE MADUX_YES
              MADUX_WEBVIEW2_DIR MADUX_WEBVIEW2_KNOWN_GOOD MADUX_WEBVIEW2_MIN_SUPPORTED
@@ -69,7 +69,7 @@ for tool in python3 curl unzip tar; do
     command -v "$tool" >/dev/null || die "missing required tool: $tool"
 done
 
-[ "$MODE" = "check" ] || mkdir -p "$MADUX_HOME" "$CACHE" "$BRIDGE_DIR"
+mkdir -p "$MADUX_HOME" "$CACHE" "$BRIDGE_DIR"
 
 # >>> helpers
 ask() { # "question" [default] -> exit 0 for yes. Reads the terminal, not
@@ -163,18 +163,16 @@ elif [ -x "$PROTON/files/bin/wine" ]; then
     WINE="$PROTON/files/bin/wine"
 else
     WINE="$(command -v wine || true)"
-    if [ "$MODE" != "check" ]; then
-        if [ -n "$WINE" ]; then
-            log "warning: no GE-Proton at $PROTON, using system wine: $WINE"
-            log "warning: plain Wine often renders the app window black"
-        fi
-        if [ -z "${MADUX_PROTON:-}" ] \
-            && ask "Download GE-Proton (~500 MB) for better WebView2 compatibility? [y/N]" n; then
-            fetch_proton || die "couldn't download GE-Proton"
-            WINE="$PROTON/files/bin/wine"
-        fi
-        [ -n "$WINE" ] || die "no wine found. Install wine, or set MADUX_PROTON to a Proton GE tree"
+    if [ -n "$WINE" ]; then
+        log "warning: no GE-Proton at $PROTON, using system wine: $WINE"
+        log "warning: plain Wine often renders the app window black"
     fi
+    if [ "$MODE" = "check" ] && [ -z "${MADUX_PROTON:-}" ] \
+        && ask "GE-Proton: not found. Download it (~500 MB)? [y/N]" n; then
+        fetch_proton || die "couldn't download GE-Proton"
+        WINE="$PROTON/files/bin/wine"
+    fi
+    [ -n "$WINE" ] || die "no wine found. Install wine, or set MADUX_PROTON to a Proton GE tree"
 fi
 if [ -n "$WINE" ]; then
     log "using wine: $WINE"
@@ -189,9 +187,7 @@ if [ -x "$PROTON/files/bin/wine" ]; then
 fi
 
 wine_works() { [ -n "${WINE:-}" ] && "$WINE" --version >/dev/null 2>&1; }
-if [ "$MODE" != "check" ]; then
-    wine_works || die "wine cannot run on this system: $WINE (wrong architecture or missing libraries?)"
-fi
+wine_works || die "wine cannot run on this system: $WINE (wrong architecture or missing libraries?)"
 
 MADIUM_DIR="$PREFIX/drive_c/users/${USER}/AppData/Local/Madium"
 MADIUM_EXE="$MADIUM_DIR/Bin/Madium.exe"
@@ -274,23 +270,14 @@ status_report() {
     [ "${#ISSUES[@]}" -eq 0 ]
 }
 
-if [ "$MODE" = "check" ]; then
-    log "check (nothing is changed in this mode)"
-    if status_report; then
-        log "everything is installed. open madux now."
-    else
-        log "missing or needs attention: ${ISSUES[*]:-}"
-        log "run the installer again (without --check) to fix them"
-    fi
-    exit 0
-fi
-
-# One command for both: show the state first, then fix what is missing.
 log "what is installed:"
 if status_report; then
     log "everything is installed."
 else
     log "missing or needs attention: ${ISSUES[*]:-}"
+fi
+if [ "$MODE" = "check" ]; then
+    log "check mode: it will ask before installing or updating anything"
 fi
 
 # --- Madium installer -----------------------------------------------------
@@ -339,11 +326,7 @@ if [ -z "$WV2_VER" ]; then
     NEED+=("WebView2")
 elif version_lt "$WV2_VER" "$WEBVIEW2_MIN_SUPPORTED"; then
     log "WebView2: $WV2_VER is old/unsupported (minimum $WEBVIEW2_MIN_SUPPORTED)"
-    if ask "WebView2 $WV2_VER is old/unsupported. Uninstall and update it? [y/N]" n; then
-        NEED+=("WebView2")
-    else
-        log "WebView2: keeping $WV2_VER"
-    fi
+    NEED+=("WebView2")
 else
     log "WebView2: $WV2_VER already installed"
 fi
@@ -392,33 +375,48 @@ else
     NEED+=("VC++ x64/x86")
 fi
 
+install_dep() { # item
+    case "$1" in
+        WebView2)
+            fetch "https://go.microsoft.com/fwlink/p/?LinkId=2124703" "$WEBVIEW"
+            "$WINE" "$WEBVIEW" /silent /install >/dev/null 2>&1 || true
+            ;;
+        ".NET 8 desktop")
+            fetch "https://aka.ms/dotnet/8.0/windowsdesktop-runtime-win-x64.exe" "$DOTNET"
+            "$WINE" "$DOTNET" /install /quiet /norestart >/dev/null 2>&1 || true
+            ;;
+        ".NET Framework 4.8")
+            fetch "https://go.microsoft.com/fwlink/?linkid=2088631" "$NET48"
+            "$WINE" "$NET48" /q /norestart >/dev/null 2>&1 || true
+            ;;
+        "VC++ x64/x86")
+            fetch "https://aka.ms/vc14/vc_redist.x64.exe" "$VC_X64"
+            fetch "https://aka.ms/vc14/vc_redist.x86.exe" "$VC_X86"
+            "$WINE" "$VC_X64" /install /quiet /norestart >/dev/null 2>&1 || true
+            "$WINE" "$VC_X86" /install /quiet /norestart >/dev/null 2>&1 || true
+            ;;
+    esac
+}
+
 if [ "${#NEED[@]}" -eq 0 ]; then
     log "dependencies: everything already installed"
-elif ask "Missing: ${NEED[*]}. Install/update them now? [Y/n]" y; then
+elif [ "$MODE" = "install" ]; then
+    log "installing: ${NEED[*]}"
     for item in "${NEED[@]}"; do
-        case "$item" in
-            WebView2)
-                fetch "https://go.microsoft.com/fwlink/p/?LinkId=2124703" "$WEBVIEW"
-                "$WINE" "$WEBVIEW" /silent /install >/dev/null 2>&1 || true
-                ;;
-            ".NET 8 desktop")
-                fetch "https://aka.ms/dotnet/8.0/windowsdesktop-runtime-win-x64.exe" "$DOTNET"
-                "$WINE" "$DOTNET" /install /quiet /norestart >/dev/null 2>&1 || true
-                ;;
-            ".NET Framework 4.8")
-                fetch "https://go.microsoft.com/fwlink/?linkid=2088631" "$NET48"
-                "$WINE" "$NET48" /q /norestart >/dev/null 2>&1 || true
-                ;;
-            "VC++ x64/x86")
-                fetch "https://aka.ms/vc14/vc_redist.x64.exe" "$VC_X64"
-                fetch "https://aka.ms/vc14/vc_redist.x86.exe" "$VC_X86"
-                "$WINE" "$VC_X64" /install /quiet /norestart >/dev/null 2>&1 || true
-                "$WINE" "$VC_X86" /install /quiet /norestart >/dev/null 2>&1 || true
-                ;;
-        esac
+        install_dep "$item"
     done
 else
-    log "dependencies: skipped, Madium may not start without them"
+    for item in "${NEED[@]}"; do
+        case "$item" in
+            WebView2) question="WebView2: install/update it now? [Y/n]" ;;
+            ".NET 8 desktop") question=".NET 8 desktop runtime: not installed. Install it? [Y/n]" ;;
+            ".NET Framework 4.8") question=".NET Framework 4.8: not installed. Install it? [Y/n]" ;;
+            "VC++ x64/x86") question="VC++ x64/x86 runtime: not installed. Install it? [Y/n]" ;;
+        esac
+        if ask "$question" y; then
+            install_dep "$item"
+        fi
+    done
 fi
 
 # Roblox's Direct3D path needs the vkd3d DLLs that Proton ships.
@@ -431,10 +429,10 @@ fi
 INSTALL_MADIUM=0
 if [ -f "$MADIUM_EXE" ]; then
     log "Madium already installed at $MADIUM_EXE"
-    if ask "Reinstall Madium? [y/N]" n; then
+    if [ "$MODE" = "check" ] && ask "Reinstall Madium? [y/N]" n; then
         INSTALL_MADIUM=1
     fi
-elif ask "Madium is not installed. Install Madux now? [Y/n]" y; then
+elif [ "$MODE" = "install" ] || ask "Madium is not installed. Install Madux now? [Y/n]" y; then
     INSTALL_MADIUM=1
 fi
 
