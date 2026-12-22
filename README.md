@@ -57,47 +57,31 @@ Prompts read from the terminal, so they still work with the piped one-liner.
 
 ## Install
 
+One command - it is the installer and the fixer:
+
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Mridostuff/madux/main/install.sh | bash
 ```
 
-No exe needed: the script asks the Madium server for the current installer
-version and downloads it (checksum-pinned for 1.1.2). A local installer is
-still accepted: `./install.sh /path/to/Installer.exe`.
+Run it again at any time: it prints what is installed, only installs what is
+missing, asks before reinstalling Madium, asks before installing missing
+dependencies, and offers to open Madux at the end.
 
-During the installer window choose **Express installation**. The script waits
-for it to finish.
-
-The script doubles as a fixer: run it again at any time. It first prints what
-is installed, then only installs what is missing, asks before reinstalling
-Madium, asks before installing missing dependencies, and offers to open Madux
-when it's done.
-
-## Check what is installed
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/Mridostuff/madux/main/install.sh | bash -s -- --check
-```
-
-Prints the status of wine, the prefix, Madium, WebView2, .NET, VC++, the
-bridge and the launcher, and changes nothing. Locally: `./install.sh --check`.
-
-## If the app window is black
-
-That is WebView2 failing to draw under Wine, not Madium itself. The
-known-good WebView2 runtime is `147.0.3912.98`; newer ones can render the
-window black. If you already have an older runtime, point the installer at it:
-
-```bash
-MADUX_WEBVIEW2_DIR=/path/to/EdgeWebView/Application/147.0.3912.98 \
-  curl -fsSL https://raw.githubusercontent.com/Mridostuff/madux/main/install.sh | bash
-```
-
-The launcher then exports `WEBVIEW2_BROWSER_EXECUTABLE_FOLDER` for that
-runtime, and it passes `--disable-gpu` to WebView2 by default (override with
-`WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`). If you have no older runtime to
-point at, try the newest one with those flags first, then a fresh prefix or a
-different Wine/Proton build.
+- No exe needed: the script asks the Madium server for the current installer
+  version and downloads it (checksum-pinned for 1.1.2). A local installer is
+  still accepted: `./install.sh /path/to/Installer.exe`.
+- During the installer window choose **Express installation**. The script
+  waits for it to finish.
+- Read-only report: append `--check` to the same command
+  (`... | bash -s -- --check`).
+- `MADUX_YES=1` answers yes to every prompt.
+- **Black app window**: that is WebView2 failing to draw under Wine, not
+  Madium itself. The known-good WebView2 runtime is `147.0.3912.98`; newer
+  ones can render the window black. If you already have an older runtime,
+  run the same command with
+  `MADUX_WEBVIEW2_DIR=/path/to/EdgeWebView/Application/147.0.3912.98`
+  in front. The launcher then pins that runtime and passes `--disable-gpu`
+  to WebView2 (override with `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`).
 
 ## After install
 
@@ -112,8 +96,7 @@ new exe. Roblox versions are downloaded and patched by Madium.
 
 ## Troubleshooting
 
-- **Black app window**: see
-  [If the app window is black](#if-the-app-window-is-black).
+- **Black app window**: see the notes under [Install](#install).
 - **Server unreachable inside the app**: check the bridge is up
   (`ss -ltn | grep 8443`) and that the exe is patched
   (`python3 bridge/patch_madium.py /path/to/Madium.exe`).
