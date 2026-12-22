@@ -99,6 +99,15 @@ newest_version() { # dir [grep pattern]
     ls -1 "$1" 2>/dev/null | grep -E "${2:-^[0-9]+(\.[0-9]+)+$}" | sort -V | tail -n1 || true
 }
 
+require_space() { # needed_kb what
+    local free
+    free="$(df -Pk "$MADUX_HOME" 2>/dev/null | awk 'NR==2 { print $4 }')" || free=""
+    [ -n "${free:-}" ] || return 0
+    if [ "$free" -lt "$1" ]; then
+        die "not enough disk space in $MADUX_HOME: $(awk -v k="$free" 'BEGIN { printf "%.1f", k / 1048576 }') GB free, $2 needs about $(( $1 / 1024 / 1024 )) GB. Free some space and re-run."
+    fi
+}
+
 # Newest WebView2 that is known to render under Wine. Newer ones are known to
 # show a black window.
 WEBVIEW2_KNOWN_GOOD="${MADUX_WEBVIEW2_KNOWN_GOOD:-147.0.3912.98}"
@@ -127,6 +136,7 @@ vc_installed() {
 
 fetch_proton() { # download the newest GE-Proton11 release next to $PROTON
     local url extracted
+    require_space $((4 * 1024 * 1024)) "GE-Proton"
     url="$(curl -fsSL -m 30 https://api.github.com/repos/GloriousEggroll/proton-ge-custom/releases 2>/dev/null \
         | python3 -c '
 import json, sys
@@ -152,9 +162,17 @@ for release in json.load(sys.stdin):
             ! -name '*aarch64*' ! -name '*arm64*' | sort -V | tail -n1)"
         [ -n "$extracted" ] && PROTON="$extracted"
     fi
-    [ -x "$PROTON/files/bin/wine" ]
+    [ -x "$PROTON/files/bin/wine" ] || return 1
+    if [ ! -f "$PROTON/files/share/wine/nls/locale.nls" ]; then
+        log "GE-Proton extraction is incomplete (out of disk space?) - free space and re-run"
+        return 1
+    fi
 }
 # <<< helpers
+
+if [ "$MODE" = "install" ]; then
+    require_space $((6 * 1024 * 1024)) "the install"
+fi
 
 # Prefer GE-Proton's Wine: plain Wine is what breaks WebView2 rendering.
 if [ -n "${MADUX_WINE:-}" ]; then
@@ -304,7 +322,9 @@ log "installer: $INSTALLER"
 if [ ! -d "$PREFIX/drive_c" ]; then
     log "creating prefix at $PREFIX"
 fi
-"$WINE" wineboot -u >/dev/null 2>&1 || true
+if ! "$WINE" wineboot -u >/dev/null 2>&1; then
+    log "warning: wineboot failed - the wine tree or the prefix may be broken"
+fi
 [ -d "$PREFIX/drive_c" ] || die "wine could not create the prefix at $PREFIX"
 
 # --- dependencies ---------------------------------------------------------
