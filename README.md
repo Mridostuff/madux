@@ -9,6 +9,8 @@ handed to someone else as one command.
   the VC++ x86/x64 runtimes and the Edge core bundle Madium's embedded
   browser needs (each one is checked first and only installed when missing;
   an old/unsupported WebView2 asks before updating)
+- On a fresh install, a prebuilt Madium environment is unpacked first: it is
+  the only configuration verified to render under Wine
 - The vkd3d DLLs Roblox's Direct3D path needs
 - Madium itself, through Madium's own Windows installer
 - A local TLS bridge on `127.0.0.1:8443`

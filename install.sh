@@ -348,12 +348,28 @@ if ! "$WINE" wineboot -u >/dev/null 2>&1; then
 fi
 [ -d "$PREFIX/drive_c" ] || die "wine could not create the prefix at $PREFIX"
 
-# --- dependencies ---------------------------------------------------------
-# Every dependency is checked first: an installed component is left alone.
 fetch() { # url dest
     [ -f "$2" ] || curl -fsSL --retry 3 -o "$2" "$1"
 }
 
+# --- prebuilt environment --------------------------------------------------
+# A fresh prefix gets the known-good Madium environment as a bundle: it is the
+# only setup that has been verified to render under Wine.
+PREFIX_BUNDLE="$CACHE/prefix-bundle.tar.gz"
+PREFIX_BUNDLE_VERSION="${MADUX_PREFIX_BUNDLE_VERSION:-1}"
+if [ ! -f "$MADIUM_EXE" ] && [ "${MADUX_NO_PREFIX_BUNDLE:-0}" != "1" ]; then
+    log "installing the prebuilt Madium environment"
+    if fetch "https://github.com/$REPO_SLUG/releases/download/prefix-$PREFIX_BUNDLE_VERSION/prefix-bundle.tar.gz" "$PREFIX_BUNDLE" \
+        && tar -tzf "$PREFIX_BUNDLE" >/dev/null 2>&1; then
+        tar -xzf "$PREFIX_BUNDLE" -C "$PREFIX" || die "could not unpack the prebuilt environment"
+    else
+        rm -f "$PREFIX_BUNDLE"
+        log "prebuilt environment not available, continuing with the normal install"
+    fi
+fi
+
+# --- dependencies ---------------------------------------------------------
+# Every dependency is checked first: an installed component is left alone.
 VC_X64="$CACHE/vc_redist.x64.exe"
 VC_X86="$CACHE/vc_redist.x86.exe"
 WEBVIEW="$CACHE/webview2.exe"
