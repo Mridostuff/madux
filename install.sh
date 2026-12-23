@@ -215,7 +215,9 @@ fi
 wine_works() { [ -n "${WINE:-}" ] && "$WINE" --version >/dev/null 2>&1; }
 wine_works || die "wine cannot run on this system: $WINE (wrong architecture or missing libraries?)"
 
-MADIUM_DIR="$PREFIX/drive_c/users/${USER}/AppData/Local/Madium"
+# Madium installs under whichever Windows user the prefix has.
+MADIUM_DIR="$(ls -d "$PREFIX"/drive_c/users/*/AppData/Local/Madium 2>/dev/null | head -n1 || true)"
+[ -n "$MADIUM_DIR" ] || MADIUM_DIR="$PREFIX/drive_c/users/${USER}/AppData/Local/Madium"
 MADIUM_EXE="$MADIUM_DIR/Bin/Madium.exe"
 
 # --- status -----------------------------------------------------------------
