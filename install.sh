@@ -132,11 +132,14 @@ net48_release() {
     esac
 }
 
-vc_installed() { # both the 64-bit and the 32-bit runtime
-    [ -f "$PREFIX/drive_c/windows/system32/msvcp140.dll" ] \
-        && [ -f "$PREFIX/drive_c/windows/system32/vcruntime140.dll" ] \
-        && [ -f "$PREFIX/drive_c/windows/syswow64/msvcp140.dll" ] \
-        && [ -f "$PREFIX/drive_c/windows/syswow64/vcruntime140.dll" ]
+vc_installed() { # both runtimes, as registered by the redist installers
+    local x64 x86
+    x64="$("$WINE" reg query 'HKLM\Software\Microsoft\VisualStudio\14.0\VC\Runtimes\x64' /v Installed 2>/dev/null \
+        | tr -d '\r' | awk '/Installed/ { print $NF; exit }')" || x64=""
+    x86="$("$WINE" reg query 'HKLM\Software\WOW6432Node\Microsoft\VisualStudio\14.0\VC\Runtimes\X86' /v Installed 2>/dev/null \
+        | tr -d '\r' | awk '/Installed/ { print $NF; exit }')" || x86=""
+    case "$x64" in 0x1|1) ;; *) return 1 ;; esac
+    case "$x86" in 0x1|1) ;; *) return 1 ;; esac
 }
 
 fetch_proton() { # download the newest GE-Proton11 release next to $PROTON
