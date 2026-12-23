@@ -5,9 +5,10 @@ handed to someone else as one command.
 
 ## What it sets up
 
-- A Wine prefix with WebView2, .NET 8 desktop runtime, .NET Framework 4.8 and
-  the VC++ x86/x64 runtimes (each one is checked first and only installed
-  when missing; an old/unsupported WebView2 asks before updating)
+- A Wine prefix with WebView2, .NET 8 desktop runtime, .NET Framework 4.8,
+  the VC++ x86/x64 runtimes and the Edge core bundle Madium's embedded
+  browser needs (each one is checked first and only installed when missing;
+  an old/unsupported WebView2 asks before updating)
 - The vkd3d DLLs Roblox's Direct3D path needs
 - Madium itself, through Madium's own Windows installer
 - A local TLS bridge on `127.0.0.1:8443`

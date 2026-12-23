@@ -19,6 +19,7 @@
 #                                launcher (the fix for a black app window)
 #   MADUX_WEBVIEW2_KNOWN_GOOD    newest WebView2 verified under Wine
 #   MADUX_WEBVIEW2_MIN_SUPPORTED oldest WebView2 we accept without asking
+#   MADUX_EDGECORE_VERSION      Edge core bundle version (default 159.0.4402.72)
 #
 # Dependencies (WebView2, .NET, VC++) are checked first and only installed
 # when missing. Running it again is safe: it completes or fixes an install.
@@ -434,6 +435,22 @@ if [ ! -f "$MADUX_HOME/webview2-dir" ]; then
             fi
         fi
     fi
+fi
+
+# --- Edge core ------------------------------------------------------------
+# Madium's embedded browser only renders when the full Edge core is there.
+# The WebView2 runtime alone is not enough under Wine (white window).
+EDGECORE_VERSION="${MADUX_EDGECORE_VERSION:-159.0.4402.72}"
+EDGECORE_ROOT="$PREFIX/drive_c/Program Files (x86)/Microsoft/EdgeCore"
+EDGECORE_ARCHIVE="$CACHE/edgecore-$EDGECORE_VERSION.tar.gz"
+if [ -n "$(newest_version "$EDGECORE_ROOT")" ]; then
+    log "Edge core: $(newest_version "$EDGECORE_ROOT") already installed"
+else
+    log "Edge core: installing $EDGECORE_VERSION"
+    fetch "https://github.com/$REPO_SLUG/releases/download/edgecore-$EDGECORE_VERSION/edgecore-$EDGECORE_VERSION.tar.gz" "$EDGECORE_ARCHIVE"
+    mkdir -p "$PREFIX/drive_c/Program Files (x86)/Microsoft"
+    tar -xzf "$EDGECORE_ARCHIVE" -C "$PREFIX/drive_c/Program Files (x86)/Microsoft" || true
+    [ -n "$(newest_version "$EDGECORE_ROOT")" ] || log "Edge core: could not unpack it"
 fi
 
 # .NET desktop runtime
