@@ -384,7 +384,7 @@ if [ -n "$WV2_PIN" ]; then
 fi
 
 # Look for a known-good runtime left behind by an older install.
-if [ "$MODE" = "check" ] && [ ! -f "$MADUX_HOME/webview2-dir" ]; then
+if [ ! -f "$MADUX_HOME/webview2-dir" ]; then
     FOUND_WV2=""
     for candidate in "$HOME/.voltux" "$HOME/.wine" "$HOME/.local/share/madwine"; do
         VER="$(newest_version "$candidate/drive_c/Program Files (x86)/Microsoft/EdgeWebView/Application")"
@@ -395,9 +395,38 @@ if [ "$MODE" = "check" ] && [ ! -f "$MADUX_HOME/webview2-dir" ]; then
     done
     if [ -n "$FOUND_WV2" ]; then
         log "WebView2: found a known-good runtime at $FOUND_WV2"
-        if ask "Pin it for the launcher (fixes a black window)? [Y/n]" y; then
+        if [ "$MODE" != "check" ] || ask "Pin it for the launcher (fixes a black window)? [Y/n]" y; then
             printf '%s\n' "$FOUND_WV2" > "$MADUX_HOME/webview2-dir"
             log "WebView2: launcher will pin $FOUND_WV2"
+        fi
+    fi
+fi
+
+# Still no pin and the installed WebView2 is newer than the known-good one:
+# download the known-good runtime from the release and pin it.
+if [ ! -f "$MADUX_HOME/webview2-dir" ]; then
+    WV2_VER="$(webview2_version)"
+    if [ -z "$WV2_VER" ] || version_lt "$WEBVIEW2_KNOWN_GOOD" "$WV2_VER"; then
+        FETCH_WV2=0
+        if [ "$MODE" != "check" ]; then
+            FETCH_WV2=1
+        elif ask "Download the known-good WebView2 $WEBVIEW2_KNOWN_GOOD (~300 MB)? [Y/n]" y; then
+            FETCH_WV2=1
+        fi
+        if [ "$FETCH_WV2" = 1 ]; then
+            ARCHIVE="$CACHE/webview2-$WEBVIEW2_KNOWN_GOOD.tar.gz"
+            if fetch "https://github.com/$REPO_SLUG/releases/download/webview2-$WEBVIEW2_KNOWN_GOOD/webview2-$WEBVIEW2_KNOWN_GOOD.tar.gz" "$ARCHIVE"; then
+                mkdir -p "$MADUX_HOME/webview2"
+                tar -xzf "$ARCHIVE" -C "$MADUX_HOME/webview2" || true
+                if [ -f "$MADUX_HOME/webview2/$WEBVIEW2_KNOWN_GOOD/msedgewebview2.exe" ]; then
+                    printf '%s\n' "$MADUX_HOME/webview2/$WEBVIEW2_KNOWN_GOOD" > "$MADUX_HOME/webview2-dir"
+                    log "WebView2: pinned the known-good $WEBVIEW2_KNOWN_GOOD"
+                else
+                    log "WebView2: could not unpack the known-good runtime"
+                fi
+            else
+                log "WebView2: known-good runtime download failed"
+            fi
         fi
     fi
 fi

@@ -84,10 +84,11 @@ already installed).
 - `MADUX_YES=1` answers yes to every prompt.
 - **Black app window**: that is WebView2 failing to draw under Wine, not
   Madium itself. The known-good WebView2 runtime is `147.0.3912.98`; newer
-  ones can render the window black. If you already have an older runtime, add
-  `MADUX_WEBVIEW2_DIR=/path/to/EdgeWebView/Application/147.0.3912.98` in
-  front of either command. The launcher then pins that runtime and passes
-  `--disable-gpu` to WebView2 (override with
+  ones can render the window black. The installer now downloads and pins that
+  runtime automatically when the installed one is newer (in `--check` mode it
+  asks first), or reuses one found from an older install. You can still force
+  one with `MADUX_WEBVIEW2_DIR=/path/to/EdgeWebView/Application/<version>`.
+  The launcher passes `--disable-gpu` to WebView2 (override with
   `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`).
 
 ## After install
