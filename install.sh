@@ -350,6 +350,11 @@ if [ ! -f "$MADIUM_EXE" ] && [ "${MADUX_NO_PREFIX_BUNDLE:-0}" != "1" ]; then
     fi
 fi
 
+# The bundle may have just created the Madium install - look again.
+MADIUM_DIR="$(ls -d "$PREFIX"/drive_c/users/*/AppData/Local/Madium 2>/dev/null | head -n1 || true)"
+[ -n "$MADIUM_DIR" ] || MADIUM_DIR="$PREFIX/drive_c/users/${USER}/AppData/Local/Madium"
+MADIUM_EXE="$MADIUM_DIR/Bin/Madium.exe"
+
 # --- prefix ---------------------------------------------------------------
 if [ -f "$PREFIX/system.reg" ] && grep -q '#arch=win32' "$PREFIX/system.reg"; then
     log "warning: the prefix at $PREFIX is 32-bit, Madium is 64-bit and will not run in it"
