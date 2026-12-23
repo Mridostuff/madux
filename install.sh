@@ -348,8 +348,8 @@ if ! "$WINE" wineboot -u >/dev/null 2>&1; then
 fi
 [ -d "$PREFIX/drive_c" ] || die "wine could not create the prefix at $PREFIX"
 
-fetch() { # url dest
-    [ -f "$2" ] || curl -fsSL --retry 3 -o "$2" "$1"
+fetch() { # url dest - an empty file counts as missing (a failed download)
+    [ -s "$2" ] || curl -fsSL --retry 3 -o "$2" "$1"
 }
 
 # --- prebuilt environment --------------------------------------------------
@@ -441,7 +441,8 @@ if [ ! -f "$MADUX_HOME/webview2-dir" ]; then
         fi
         if [ "$FETCH_WV2" = 1 ]; then
             ARCHIVE="$CACHE/webview2-$WEBVIEW2_KNOWN_GOOD.tar.gz"
-            if fetch "https://github.com/$REPO_SLUG/releases/download/webview2-$WEBVIEW2_KNOWN_GOOD/webview2-$WEBVIEW2_KNOWN_GOOD.tar.gz" "$ARCHIVE"; then
+            if fetch "https://github.com/$REPO_SLUG/releases/download/webview2-$WEBVIEW2_KNOWN_GOOD/webview2-$WEBVIEW2_KNOWN_GOOD.tar.gz" "$ARCHIVE" \
+                && tar -tzf "$ARCHIVE" >/dev/null 2>&1; then
                 mkdir -p "$MADUX_HOME/webview2"
                 tar -xzf "$ARCHIVE" -C "$MADUX_HOME/webview2" || true
                 if [ -f "$MADUX_HOME/webview2/$WEBVIEW2_KNOWN_GOOD/msedgewebview2.exe" ]; then
@@ -451,6 +452,7 @@ if [ ! -f "$MADUX_HOME/webview2-dir" ]; then
                     log "WebView2: could not unpack the known-good runtime"
                 fi
             else
+                rm -f "$ARCHIVE"
                 log "WebView2: known-good runtime download failed"
             fi
         fi
