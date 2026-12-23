@@ -107,7 +107,9 @@ new exe. Roblox versions are downloaded and patched by Madium.
 
 ## Troubleshooting
 
-- **Black app window**: see the notes under [Install](#install).
+- **Black or white app window right after launch**: wait 40-80 seconds
+  first, the embedded browser is slow to paint on the first start. If it
+  stays blank, see the notes under [Install](#install).
 - **Server unreachable inside the app**: check the bridge is up
   (`ss -ltn | grep 8443`) and that the exe is patched
   (`python3 bridge/patch_madium.py /path/to/Madium.exe`).
