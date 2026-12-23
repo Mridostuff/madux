@@ -338,15 +338,25 @@ log "installer: $INSTALLER"
 # only setup that has been verified to render under Wine.
 PREFIX_BUNDLE="$CACHE/prefix-bundle.tar.gz"
 PREFIX_BUNDLE_VERSION="${MADUX_PREFIX_BUNDLE_VERSION:-1}"
-if [ ! -f "$MADIUM_EXE" ] && [ "${MADUX_NO_PREFIX_BUNDLE:-0}" != "1" ]; then
-    log "installing the prebuilt Madium environment"
-    if fetch "https://github.com/$REPO_SLUG/releases/download/prefix-$PREFIX_BUNDLE_VERSION/prefix-bundle.tar.gz" "$PREFIX_BUNDLE" \
-        && tar -tzf "$PREFIX_BUNDLE" >/dev/null 2>&1; then
-        mkdir -p "$PREFIX"
-        tar -xzf "$PREFIX_BUNDLE" -C "$PREFIX" || die "could not unpack the prebuilt environment"
-    else
-        rm -f "$PREFIX_BUNDLE"
-        log "prebuilt environment not available, continuing with the normal install"
+BUNDLE_MARKER="$PREFIX/.madux-bundle"
+if [ "${MADUX_NO_PREFIX_BUNDLE:-0}" != "1" ]; then
+    if [ -f "$MADIUM_EXE" ] && [ ! -f "$BUNDLE_MARKER" ]; then
+        log "the existing install was not built from the known-good environment"
+        if ask "Replace it with the known-good environment? (Madium settings and scripts in that prefix are lost) [y/N]" n; then
+            rm -rf "$PREFIX"
+        fi
+    fi
+    if [ ! -f "$MADIUM_EXE" ]; then
+        log "installing the prebuilt Madium environment"
+        if fetch "https://github.com/$REPO_SLUG/releases/download/prefix-$PREFIX_BUNDLE_VERSION/prefix-bundle.tar.gz" "$PREFIX_BUNDLE" \
+            && tar -tzf "$PREFIX_BUNDLE" >/dev/null 2>&1; then
+            mkdir -p "$PREFIX"
+            tar -xzf "$PREFIX_BUNDLE" -C "$PREFIX" || die "could not unpack the prebuilt environment"
+            printf '%s\n' "$PREFIX_BUNDLE_VERSION" > "$BUNDLE_MARKER"
+        else
+            rm -f "$PREFIX_BUNDLE"
+            log "prebuilt environment not available, continuing with the normal install"
+        fi
     fi
 fi
 
