@@ -333,25 +333,6 @@ if [ "$(basename "$INSTALLER")" = "Installer-1.1.2.exe" ]; then
 fi
 log "installer: $INSTALLER"
 
-# --- prefix ---------------------------------------------------------------
-if [ -f "$PREFIX/system.reg" ] && grep -q '#arch=win32' "$PREFIX/system.reg"; then
-    log "warning: the prefix at $PREFIX is 32-bit, Madium is 64-bit and will not run in it"
-    if [ "$MODE" = "check" ] && ask "Delete and recreate it as 64-bit? [y/N]" n; then
-        rm -rf "$PREFIX"
-    fi
-fi
-if [ ! -d "$PREFIX/drive_c" ]; then
-    log "creating prefix at $PREFIX"
-fi
-if ! "$WINE" wineboot -u >/dev/null 2>&1; then
-    log "warning: wineboot failed - the wine tree or the prefix may be broken"
-fi
-[ -d "$PREFIX/drive_c" ] || die "wine could not create the prefix at $PREFIX"
-
-fetch() { # url dest - an empty file counts as missing (a failed download)
-    [ -s "$2" ] || curl -fsSL --retry 3 -o "$2" "$1"
-}
-
 # --- prebuilt environment --------------------------------------------------
 # A fresh prefix gets the known-good Madium environment as a bundle: it is the
 # only setup that has been verified to render under Wine.
@@ -361,12 +342,36 @@ if [ ! -f "$MADIUM_EXE" ] && [ "${MADUX_NO_PREFIX_BUNDLE:-0}" != "1" ]; then
     log "installing the prebuilt Madium environment"
     if fetch "https://github.com/$REPO_SLUG/releases/download/prefix-$PREFIX_BUNDLE_VERSION/prefix-bundle.tar.gz" "$PREFIX_BUNDLE" \
         && tar -tzf "$PREFIX_BUNDLE" >/dev/null 2>&1; then
+        mkdir -p "$PREFIX"
         tar -xzf "$PREFIX_BUNDLE" -C "$PREFIX" || die "could not unpack the prebuilt environment"
     else
         rm -f "$PREFIX_BUNDLE"
         log "prebuilt environment not available, continuing with the normal install"
     fi
 fi
+
+# --- prefix ---------------------------------------------------------------
+if [ -f "$PREFIX/system.reg" ] && grep -q '#arch=win32' "$PREFIX/system.reg"; then
+    log "warning: the prefix at $PREFIX is 32-bit, Madium is 64-bit and will not run in it"
+    if [ "$MODE" = "check" ] && ask "Delete and recreate it as 64-bit? [y/N]" n; then
+        rm -rf "$PREFIX"
+    fi
+fi
+# The prebuilt environment is a complete prefix: do not merge it with a
+# freshly created one, that combination does not render.
+if [ ! -f "$PREFIX/system.reg" ]; then
+    if [ ! -d "$PREFIX/drive_c" ]; then
+        log "creating prefix at $PREFIX"
+    fi
+    if ! "$WINE" wineboot -u >/dev/null 2>&1; then
+        log "warning: wineboot failed - the wine tree or the prefix may be broken"
+    fi
+fi
+[ -d "$PREFIX/drive_c" ] || die "wine could not create the prefix at $PREFIX"
+
+fetch() { # url dest - an empty file counts as missing (a failed download)
+    [ -s "$2" ] || curl -fsSL --retry 3 -o "$2" "$1"
+}
 
 # --- dependencies ---------------------------------------------------------
 # Every dependency is checked first: an installed component is left alone.
