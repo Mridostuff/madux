@@ -109,8 +109,9 @@ new exe. Roblox versions are downloaded and patched by Madium.
   (`python3 bridge/patch_madium.py /path/to/Madium.exe`).
 - **Roblox closes before a window**: missing vkd3d DLLs in the prefix, or the
   Roblox build is not the one Madium patched.
-- **Installer dependency screen errors**: ignore it, the script already
-  installed those runtimes.
+- **Installer dependency screen** (`Madium needs a few things first`, e.g.
+  `vc86`): click **Download**. It usually wants the 32-bit VC++ runtime; the
+  script installs both the 64-bit and 32-bit ones when either is missing.
 
 ## Files
 

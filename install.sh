@@ -129,9 +129,11 @@ net48_release() {
     esac
 }
 
-vc_installed() {
+vc_installed() { # both the 64-bit and the 32-bit runtime
     [ -f "$PREFIX/drive_c/windows/system32/msvcp140.dll" ] \
-        && [ -f "$PREFIX/drive_c/windows/system32/vcruntime140.dll" ]
+        && [ -f "$PREFIX/drive_c/windows/system32/vcruntime140.dll" ] \
+        && [ -f "$PREFIX/drive_c/windows/syswow64/msvcp140.dll" ] \
+        && [ -f "$PREFIX/drive_c/windows/syswow64/vcruntime140.dll" ]
 }
 
 fetch_proton() { # download the newest GE-Proton11 release next to $PROTON
