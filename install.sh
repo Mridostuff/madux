@@ -441,15 +441,34 @@ fi
 # Madium's embedded browser only renders when the full Edge core is there.
 # The WebView2 runtime alone is not enough under Wine (white window).
 EDGECORE_VERSION="${MADUX_EDGECORE_VERSION:-159.0.4402.72}"
+# The bundle is uploaded in parts so a dropped connection only loses one part.
+EDGECORE_PARTS="${MADUX_EDGECORE_PARTS:-5}"
 EDGECORE_ROOT="$PREFIX/drive_c/Program Files (x86)/Microsoft/EdgeCore"
 EDGECORE_ARCHIVE="$CACHE/edgecore-$EDGECORE_VERSION.tar.gz"
 if [ -n "$(newest_version "$EDGECORE_ROOT")" ]; then
     log "Edge core: $(newest_version "$EDGECORE_ROOT") already installed"
 else
     log "Edge core: installing $EDGECORE_VERSION"
-    fetch "https://github.com/$REPO_SLUG/releases/download/edgecore-$EDGECORE_VERSION/edgecore-$EDGECORE_VERSION.tar.gz" "$EDGECORE_ARCHIVE"
-    mkdir -p "$PREFIX/drive_c/Program Files (x86)/Microsoft"
-    tar -xzf "$EDGECORE_ARCHIVE" -C "$PREFIX/drive_c/Program Files (x86)/Microsoft" || true
+    EDGECORE_OK=1
+    : > "$EDGECORE_ARCHIVE.tmp"
+    for i in $(seq 0 $((EDGECORE_PARTS - 1))); do
+        IDX="$(printf '%02d' "$i")"
+        PART="$EDGECORE_ARCHIVE.part$IDX"
+        if ! fetch "https://github.com/$REPO_SLUG/releases/download/edgecore-$EDGECORE_VERSION/edgecore-$EDGECORE_VERSION.tar.gz.part$IDX" "$PART"; then
+            rm -f "$PART"
+            EDGECORE_OK=0
+            break
+        fi
+        cat "$PART" >> "$EDGECORE_ARCHIVE.tmp"
+    done
+    if [ "$EDGECORE_OK" = 1 ] && tar -tzf "$EDGECORE_ARCHIVE.tmp" >/dev/null 2>&1; then
+        mv "$EDGECORE_ARCHIVE.tmp" "$EDGECORE_ARCHIVE"
+        mkdir -p "$PREFIX/drive_c/Program Files (x86)/Microsoft"
+        tar -xzf "$EDGECORE_ARCHIVE" -C "$PREFIX/drive_c/Program Files (x86)/Microsoft" || true
+    else
+        rm -f "$EDGECORE_ARCHIVE.tmp"
+        log "Edge core: download failed, try again later"
+    fi
     [ -n "$(newest_version "$EDGECORE_ROOT")" ] || log "Edge core: could not unpack it"
 fi
 
