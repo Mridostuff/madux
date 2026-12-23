@@ -6,6 +6,7 @@
 # Usage:
 #   ./install.sh                 # installs what is missing, no questions
 #   ./install.sh --check         # checks what you have and asks before installing/updating
+#   ./install.sh --restart       # install, then kill a running Madium and start Madux
 #   ./install.sh /path/to/Installer-1.1.2.exe
 #
 # Optional environment:
@@ -28,6 +29,7 @@ INSTALLER=""
 for arg in "$@"; do
     case "$arg" in
         --check) MODE="check" ;;
+        --restart) MODE="restart" ;;
         --yes|-y) MADUX_YES=1 ;;
         --help|-h) MODE="help" ;;
         *) INSTALLER="$arg" ;;
@@ -38,6 +40,7 @@ if [ "$MODE" = "help" ]; then
 Madux installer
   install.sh              install what is missing (no questions)
   install.sh --check      check what you have and ask before installing/updating
+  install.sh --restart    install, then restart Madux
   install.sh /path/to/Installer.exe   use a local Madium installer
 Environment: MADUX_HOME MADUX_PREFIX MADUX_PROTON MADUX_WINE MADUX_YES
              MADUX_WEBVIEW2_DIR MADUX_WEBVIEW2_KNOWN_GOOD MADUX_WEBVIEW2_MIN_SUPPORTED
@@ -172,7 +175,7 @@ for release in json.load(sys.stdin):
 }
 # <<< helpers
 
-if [ "$MODE" = "install" ]; then
+if [ "$MODE" != "check" ]; then
     require_space $((6 * 1024 * 1024)) "the install"
 fi
 
@@ -321,6 +324,12 @@ fi
 log "installer: $INSTALLER"
 
 # --- prefix ---------------------------------------------------------------
+if [ -f "$PREFIX/system.reg" ] && grep -q '#arch=win32' "$PREFIX/system.reg"; then
+    log "warning: the prefix at $PREFIX is 32-bit, Madium is 64-bit and will not run in it"
+    if [ "$MODE" = "check" ] && ask "Delete and recreate it as 64-bit? [y/N]" n; then
+        rm -rf "$PREFIX"
+    fi
+fi
 if [ ! -d "$PREFIX/drive_c" ]; then
     log "creating prefix at $PREFIX"
 fi
@@ -366,11 +375,30 @@ if [ -z "$WV2_PIN" ] && [ -f "$MADUX_HOME/webview2-dir" ]; then
     WV2_PIN="$(cat "$MADUX_HOME/webview2-dir")"
 fi
 if [ -n "$WV2_PIN" ]; then
-    if [ -d "$WV2_PIN" ]; then
+    if [ -d "$WV2_PIN" ] && [ -f "$WV2_PIN/msedgewebview2.exe" ]; then
         printf '%s\n' "$WV2_PIN" > "$MADUX_HOME/webview2-dir"
         log "WebView2: launcher will pin $WV2_PIN"
     else
-        log "WebView2: ignoring $WV2_PIN (not a directory)"
+        log "WebView2: ignoring $WV2_PIN (not a WebView2 runtime)"
+    fi
+fi
+
+# Look for a known-good runtime left behind by an older install.
+if [ "$MODE" = "check" ] && [ ! -f "$MADUX_HOME/webview2-dir" ]; then
+    FOUND_WV2=""
+    for candidate in "$HOME/.voltux" "$HOME/.wine" "$HOME/.local/share/madwine"; do
+        VER="$(newest_version "$candidate/drive_c/Program Files (x86)/Microsoft/EdgeWebView/Application")"
+        if [ -n "$VER" ] && ! version_lt "$WEBVIEW2_KNOWN_GOOD" "$VER"; then
+            FOUND_WV2="$candidate/drive_c/Program Files (x86)/Microsoft/EdgeWebView/Application/$VER"
+            break
+        fi
+    done
+    if [ -n "$FOUND_WV2" ]; then
+        log "WebView2: found a known-good runtime at $FOUND_WV2"
+        if ask "Pin it for the launcher (fixes a black window)? [Y/n]" y; then
+            printf '%s\n' "$FOUND_WV2" > "$MADUX_HOME/webview2-dir"
+            log "WebView2: launcher will pin $FOUND_WV2"
+        fi
     fi
 fi
 
@@ -422,7 +450,7 @@ install_dep() { # item
 
 if [ "${#NEED[@]}" -eq 0 ]; then
     log "dependencies: everything already installed"
-elif [ "$MODE" = "install" ]; then
+elif [ "$MODE" != "check" ]; then
     log "installing: ${NEED[*]}"
     for item in "${NEED[@]}"; do
         install_dep "$item"
@@ -454,7 +482,7 @@ if [ -f "$MADIUM_EXE" ]; then
     if [ "$MODE" = "check" ] && ask "Reinstall Madium? [y/N]" n; then
         INSTALL_MADIUM=1
     fi
-elif [ "$MODE" = "install" ] || ask "Madium is not installed. Install Madux now? [Y/n]" y; then
+elif [ "$MODE" != "check" ] || ask "Madium is not installed. Install Madux now? [Y/n]" y; then
     INSTALL_MADIUM=1
 fi
 
@@ -544,7 +572,15 @@ log "launch: $LAUNCHER   (or the Madux menu entry)"
 log "first run: open Madux, log in, then install/launch Roblox from inside Madium"
 log "updates: Madium can update itself; the launcher re-applies the Wine fixes on every start"
 
-if [ -f "$MADIUM_EXE" ] && [ -x "$LAUNCHER" ]; then
+if [ "$MODE" = "restart" ]; then
+    pkill -f 'Madium.exe' 2>/dev/null || true
+    pkill -f 'Installer-.*\.exe' 2>/dev/null || true
+    sleep 1
+    if [ -x "$LAUNCHER" ]; then
+        nohup "$LAUNCHER" >/dev/null 2>&1 &
+        log "restarted Madux"
+    fi
+elif [ -f "$MADIUM_EXE" ] && [ -x "$LAUNCHER" ]; then
     if [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] && ask "Open Madux now? [Y/n]" y; then
         nohup "$LAUNCHER" >/dev/null 2>&1 &
         log "opening Madux"
