@@ -194,8 +194,12 @@ else
         log "warning: no GE-Proton at $PROTON, using system wine: $WINE"
         log "warning: plain Wine often renders the app window black"
     fi
-    if [ "$MODE" = "check" ] && [ -z "${MADUX_PROTON:-}" ] \
+    if [ -z "${MADUX_PROTON:-}" ] && [ "$MODE" = "check" ] \
         && ask "GE-Proton: not found. Download it (~500 MB)? [y/N]" n; then
+        fetch_proton || die "couldn't download GE-Proton"
+        WINE="$PROTON/files/bin/wine"
+    elif [ -z "${MADUX_PROTON:-}" ] && [ "${MADUX_NO_PROTON:-0}" != "1" ]; then
+        log "no GE-Proton found, downloading it (MADUX_NO_PROTON=1 uses system wine)"
         fetch_proton || die "couldn't download GE-Proton"
         WINE="$PROTON/files/bin/wine"
     fi
