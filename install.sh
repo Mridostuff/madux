@@ -220,9 +220,19 @@ fi
 wine_works() { [ -n "${WINE:-}" ] && "$WINE" --version >/dev/null 2>&1; }
 wine_works || die "wine cannot run on this system: $WINE (wrong architecture or missing libraries?)"
 
-# Madium installs under whichever Windows user the prefix has.
-MADIUM_DIR="$(ls -d "$PREFIX"/drive_c/users/*/AppData/Local/Madium 2>/dev/null | head -n1 || true)"
-[ -n "$MADIUM_DIR" ] || MADIUM_DIR="$PREFIX/drive_c/users/${USER}/AppData/Local/Madium"
+# Madium installs under whichever Windows user the prefix has; prefer the
+# one that actually contains the executable.
+madium_dir() {
+    local dir
+    for dir in "$PREFIX"/drive_c/users/*/AppData/Local/Madium; do
+        if [ -f "$dir/Bin/Madium.exe" ]; then printf '%s\n' "$dir"; return 0; fi
+    done
+    for dir in "$PREFIX"/drive_c/users/*/AppData/Local/Madium; do
+        if [ -d "$dir" ]; then printf '%s\n' "$dir"; return 0; fi
+    done
+    printf '%s\n' "$PREFIX/drive_c/users/${USER}/AppData/Local/Madium"
+}
+MADIUM_DIR="$(madium_dir)"
 MADIUM_EXE="$MADIUM_DIR/Bin/Madium.exe"
 
 # --- status -----------------------------------------------------------------
@@ -361,8 +371,7 @@ if [ "${MADUX_NO_PREFIX_BUNDLE:-0}" != "1" ]; then
 fi
 
 # The bundle may have just created the Madium install - look again.
-MADIUM_DIR="$(ls -d "$PREFIX"/drive_c/users/*/AppData/Local/Madium 2>/dev/null | head -n1 || true)"
-[ -n "$MADIUM_DIR" ] || MADIUM_DIR="$PREFIX/drive_c/users/${USER}/AppData/Local/Madium"
+MADIUM_DIR="$(madium_dir)"
 MADIUM_EXE="$MADIUM_DIR/Bin/Madium.exe"
 
 # --- prefix ---------------------------------------------------------------
