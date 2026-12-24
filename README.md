@@ -46,6 +46,10 @@ The `madux` launcher re-applies them on every start, so a Madium self-update
 does not break the install. Same-length byte swaps, so the PE stays intact,
 and a copy of the untouched exe is kept as `Madium.exe.orig` the first time.
 
+The launcher also makes sure the TLS bridge on `127.0.0.1:8443` is the
+Madux bridge: if another process is listening there, it is stopped and the
+Madux bridge is started.
+
 ## Requirements
 
 - Linux x86_64, ~5 GB free disk

@@ -647,6 +647,14 @@ if [ -x "\$PROTON/files/bin/wine" ]; then
 else
     WINE="$WINE"
 fi
+if ss -ltn 2>/dev/null | grep -q '127.0.0.1:8443'; then
+    _line="\$(ss -ltnp 2>/dev/null | grep '127.0.0.1:8443' | head -n1)"
+    _pid="\$(printf '%s\n' "\$_line" | sed -n 's/.*pid=\([0-9]*\).*/\1/p')"
+    if [ -n "\$_pid" ] && ! tr '\0' ' ' < "/proc/\$_pid/cmdline" 2>/dev/null | grep -qF "\$MADUX_BRIDGE/proxy.py"; then
+        kill "\$_pid" 2>/dev/null || true
+        sleep 1
+    fi
+fi
 if ! ss -ltn 2>/dev/null | grep -q '127.0.0.1:8443'; then
     nohup python3 "\$MADUX_BRIDGE/proxy.py" >/dev/null 2>&1 &
     sleep 1
