@@ -13,7 +13,7 @@ handed to someone else as one command.
   the only configuration verified to render under Wine
 - The vkd3d DLLs Roblox's Direct3D path needs
 - Madium itself, through Madium's own Windows installer
-- A local TLS bridge on `127.0.0.1:8443`
+- A local HTTP bridge on `127.0.0.1:18443`
 - A `madux` launcher and a desktop entry
 
 ## Why there is a bridge
@@ -25,14 +25,15 @@ request fails with a generic "error sending request".
 
 The bridge fixes that without touching the real server:
 
-- it listens on `127.0.0.1:8443` with a certificate the prefix trusts
-- it forwards every request to `165.245.199.89:443`
+- it listens on `127.0.0.1:18443` as a plain HTTP server (no certificate or
+  certificate-store setup needed in the Wine prefix)
+- it forwards every request to `165.245.199.89:443` over verified TLS
 - it rewrites the host header on the way out, and rewrites
   `165.245.199.89` URLs back to the bridge on the way in, so downloads,
   login, patching and updates all still come from the real server
 
-The installer adds the bridge certificate to the prefix's stores, and the
-launcher starts the bridge automatically.
+The installer starts the bridge before Madium can be launched, and the
+launcher starts it automatically if it is not already running.
 
 ## Why the launcher re-patches
 
@@ -46,7 +47,13 @@ The `madux` launcher re-applies them on every start, so a Madium self-update
 does not break the install. Same-length byte swaps, so the PE stays intact,
 and a copy of the untouched exe is kept as `Madium.exe.orig` the first time.
 
-The launcher also makes sure the TLS bridge on `127.0.0.1:8443` is the
+The installer also stops the unpatched Madium instance that Madium's own
+installer may auto-launch, patches the installed exe on disk, and starts the
+patched app, so the first setup screen can reach the server. Wine's Windows
+profile is detected automatically (`steamuser` with GE-Proton, or `$USER`
+with system Wine).
+
+The launcher also makes sure the bridge on `127.0.0.1:18443` is the
 Madux bridge: if another process is listening there, it is stopped and the
 Madux bridge is started.
 
@@ -107,7 +114,8 @@ already installed).
 ## Updating
 
 Nothing to do. Madium can update itself; the next `madux` start re-patches the
-new exe. Roblox versions are downloaded and patched by Madium.
+new exe. Roblox versions are downloaded and patched by Madium. To repair an
+existing install, run the same install command again.
 
 ## Troubleshooting
 
@@ -115,8 +123,10 @@ new exe. Roblox versions are downloaded and patched by Madium.
   first, the embedded browser is slow to paint on the first start. If it
   stays blank, see the notes under [Install](#install).
 - **Server unreachable inside the app**: check the bridge is up
-  (`ss -ltn | grep 8443`) and that the exe is patched
-  (`python3 bridge/patch_madium.py /path/to/Madium.exe`).
+  (`ss -ltn | grep 18443`) and that the exe is patched
+  (`python3 bridge/patch_madium.py /path/to/Madium.exe`). If Madium is still
+  showing the setup screen, close it and launch Madux again so the patched
+  exe and bridge are used.
 - **Roblox closes before a window**: missing vkd3d DLLs in the prefix, or the
   Roblox build is not the one Madium patched.
 - **Installer dependency screen** (`Madium needs a few things first`, e.g.
@@ -126,8 +136,8 @@ new exe. Roblox versions are downloaded and patched by Madium.
 ## Files
 
 - `install.sh` - the installer
-- `bridge/proxy.py` - the TLS bridge
+- `bridge/proxy.py` - the local HTTP bridge
 - `bridge/patch_madium.py` - re-applies the exe fixes
-- `bridge/*.pem`, `bridge/*.key` - the local bridge certificate
-- `bridge/ca-*.reg` - certificate store entries for the prefix
+- `bridge/*.pem`, `bridge/*.key`, `bridge/ca-*.reg` - old TLS bridge files,
+  no longer used by the installer
 - `madium-favicon.png` - menu icon

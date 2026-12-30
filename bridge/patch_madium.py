@@ -3,7 +3,7 @@
 
 Madium updates replace Bin/Madium.exe, which throws away three things:
 
-  1. the server URL is pointed at the local TLS bridge (the server's
+  1. the server URL is pointed at the local HTTP bridge (the server's
      certificate has an empty subject, which Wine's verifier rejects)
   2. --no-sandbox is passed to WebView2 (the sandbox does not work under Wine)
   3. --remote-debugging-port=9222 is passed to WebView2 (useful for CDP)
@@ -18,7 +18,10 @@ import sys
 from pathlib import Path
 
 SWAPS = [
-    (b"165.245.199.89", b"127.0.0.1:8443"),
+    # Current bridge: plain HTTP on localhost:18443.
+    (b"https://165.245.199.89", b"http://127.0.0.1:18443"),
+    # Migrate an exe patched by the old HTTPS bridge (port 8443).
+    (b"https://127.0.0.1:8443", b"http://127.0.0.1:18443"),
     (b"--autoplay-policy=no-user-gesture-required",
      b"--remote-debugging-port=9222"),
     (b"--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection",
@@ -39,6 +42,8 @@ def main(path):
     patched = bytearray(data)
     changes = []
     for old, new in SWAPS:
+        if len(new) > len(old):
+            raise SystemExit(f"patch: replacement too long for {old!r} -> {new!r}")
         count = data.count(old)
         if count:
             patched = patched.replace(old, pad(old, new))
@@ -49,7 +54,11 @@ def main(path):
     backup = exe.with_suffix(exe.suffix + ".orig")
     if not backup.exists():
         shutil.copy2(exe, backup)
-    exe.write_bytes(patched)
+    try:
+        exe.write_bytes(patched)
+    except OSError as exc:
+        print(f"patch: could not write {exe}: {exc}")
+        return 1
     print("patch: applied " + ", ".join(changes))
     return 0
 

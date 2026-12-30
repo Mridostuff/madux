@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Madux installer: Madium (Windows) on Linux under Wine, with the TLS bridge
-# that Madium's server certificate needs and a launcher that re-patches the
-# app after every Madium update.
+# Madux installer: Madium (Windows) on Linux under Wine, with the local HTTP
+# bridge that Madium's server certificate needs and a launcher that re-patches
+# the app after every Madium update.
 #
 # Usage:
 #   ./install.sh                 # installs what is missing, no questions
@@ -141,6 +141,50 @@ vc_installed() { # both runtimes, as registered by the redist installers
         | tr -d '\r' | awk '/Installed/ { print $NF; exit }')" || x86=""
     case "$x64" in 0x1|1) ;; *) return 1 ;; esac
     case "$x86" in 0x1|1) ;; *) return 1 ;; esac
+}
+
+fetch() { # url dest - an empty file counts as missing (a failed download)
+    [ -s "$2" ] || curl -fsSL --retry 3 -o "$2" "$1"
+}
+
+port_open() {
+    python3 - "$1" <<'PY' >/dev/null 2>&1
+import socket, sys
+try:
+    socket.create_connection(("127.0.0.1", int(sys.argv[1])), 1).close()
+except OSError:
+    sys.exit(1)
+PY
+}
+
+start_bridge() {
+    if command -v ss >/dev/null 2>&1 && ss -ltn 2>/dev/null | grep -q '127.0.0.1:18443'; then
+        local line pid
+        line="$(ss -ltnp 2>/dev/null | grep '127.0.0.1:18443' | head -n1)"
+        pid="$(printf '%s\n' "$line" | sed -n 's/.*pid=\([0-9]*\).*/\1/p')"
+        if [ -n "$pid" ] && ! tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null | grep -qF "$BRIDGE_DIR/proxy.py"; then
+            kill "$pid" 2>/dev/null || true
+            sleep 1
+        fi
+    fi
+    port_open 18443 && return 0
+    nohup python3 "$BRIDGE_DIR/proxy.py" >>"$MADUX_HOME/bridge.log" 2>&1 &
+    for _ in $(seq 1 30); do
+        port_open 18443 && return 0
+        sleep 0.2
+    done
+    log "warning: bridge did not start; see $MADUX_HOME/bridge.log"
+    return 1
+}
+
+stop_wine() {
+    local ws
+    ws="$(dirname "$WINE")/wineserver"
+    if [ -x "$ws" ]; then
+        "$ws" -k >/dev/null 2>&1 || true
+    elif command -v wineserver >/dev/null; then
+        wineserver -k >/dev/null 2>&1 || true
+    fi
 }
 
 fetch_proton() { # download the newest GE-Proton11 release next to $PROTON
@@ -393,10 +437,6 @@ if [ ! -f "$PREFIX/system.reg" ]; then
 fi
 [ -d "$PREFIX/drive_c" ] || die "wine could not create the prefix at $PREFIX"
 
-fetch() { # url dest - an empty file counts as missing (a failed download)
-    [ -s "$2" ] || curl -fsSL --retry 3 -o "$2" "$1"
-}
-
 # --- dependencies ---------------------------------------------------------
 # Every dependency is checked first: an installed component is left alone.
 VC_X64="$CACHE/vc_redist.x64.exe"
@@ -582,6 +622,13 @@ if [ -d "$PROTON/files/lib/vkd3d/x86_64-windows" ]; then
     cp "$PROTON/files/lib/vkd3d/i386-windows/"*.dll "$PREFIX/drive_c/windows/syswow64/" 2>/dev/null || true
 fi
 
+# --- bridge -----------------------------------------------------------------
+# Install and start the bridge before Madium can be launched by its installer,
+# so the very first setup screen can reach the server.
+log "installing the local bridge"
+cp "$SRC/bridge/proxy.py" "$SRC/bridge/patch_madium.py" "$BRIDGE_DIR/"
+start_bridge || true
+
 # --- Madium -----------------------------------------------------------------
 INSTALL_MADIUM=0
 if [ -f "$MADIUM_EXE" ]; then
@@ -598,11 +645,13 @@ if [ "$INSTALL_MADIUM" = 1 ]; then
     "$WINE" "$INSTALLER" >/dev/null 2>&1 &
     INSTALLER_PID=$!
     for _ in $(seq 1 120); do
+        MADIUM_DIR="$(madium_dir)"
+        MADIUM_EXE="$MADIUM_DIR/Bin/Madium.exe"
         [ -f "$MADIUM_EXE" ] && break
         sleep 5
     done
     [ -f "$MADIUM_EXE" ] || die "Madium.exe never appeared. Finish the installer window, then re-run this script."
-    log "Madium installed, waiting for the installer to finish"
+    log "Madium installed at $MADIUM_EXE, waiting for the installer to finish"
     for _ in $(seq 1 60); do
         STATE="$MADIUM_DIR/Installer/install-state.json"
         if [ -f "$STATE" ] && grep -q '"installationComplete": true' "$STATE"; then
@@ -613,14 +662,24 @@ if [ "$INSTALL_MADIUM" = 1 ]; then
     wait "$INSTALLER_PID" 2>/dev/null || true
 fi
 
-# --- bridge -----------------------------------------------------------------
-log "installing the TLS bridge"
-cp "$SRC/bridge/proxy.py" "$SRC/bridge/patch_madium.py" \
-   "$SRC/bridge/srv.pem" "$SRC/bridge/srv.key" "$BRIDGE_DIR/"
-"$WINE" reg import "$SRC/bridge/ca-hklm.reg" >/dev/null 2>&1 || true
-"$WINE" reg import "$SRC/bridge/ca-hkcu.reg" >/dev/null 2>&1 || true
-
-python3 "$BRIDGE_DIR/patch_madium.py" "$MADIUM_EXE"
+# Stop any unpatched instance the Madium installer may have auto-launched,
+# then patch the exe on disk before starting Madux.  On a repair run, only
+# stop Wine if the exe is actually in use and cannot be patched in place.
+if [ "$INSTALL_MADIUM" = 1 ]; then
+    stop_wine
+    sleep 1
+fi
+if ! python3 "$BRIDGE_DIR/patch_madium.py" "$MADIUM_EXE"; then
+    if [ "$INSTALL_MADIUM" != 1 ]; then
+        log "Madium is running; stopping it to patch the exe"
+        stop_wine
+        sleep 1
+        python3 "$BRIDGE_DIR/patch_madium.py" "$MADIUM_EXE" \
+            || die "could not patch $MADIUM_EXE"
+    else
+        die "could not patch $MADIUM_EXE"
+    fi
+fi
 
 # --- launcher -------------------------------------------------------------
 LAUNCHER="$HOME/.local/bin/madux"
@@ -647,17 +706,23 @@ if [ -x "\$PROTON/files/bin/wine" ]; then
 else
     WINE="$WINE"
 fi
-if ss -ltn 2>/dev/null | grep -q '127.0.0.1:8443'; then
-    _line="\$(ss -ltnp 2>/dev/null | grep '127.0.0.1:8443' | head -n1)"
+bridge_ready() {
+    python3 -c 'import socket; socket.create_connection(("127.0.0.1", 18443), 1).close()' 2>/dev/null
+}
+if command -v ss >/dev/null 2>&1 && ss -ltn 2>/dev/null | grep -q '127.0.0.1:18443'; then
+    _line="\$(ss -ltnp 2>/dev/null | grep '127.0.0.1:18443' | head -n1)"
     _pid="\$(printf '%s\n' "\$_line" | sed -n 's/.*pid=\([0-9]*\).*/\1/p')"
     if [ -n "\$_pid" ] && ! tr '\0' ' ' < "/proc/\$_pid/cmdline" 2>/dev/null | grep -qF "\$MADUX_BRIDGE/proxy.py"; then
         kill "\$_pid" 2>/dev/null || true
         sleep 1
     fi
 fi
-if ! ss -ltn 2>/dev/null | grep -q '127.0.0.1:8443'; then
-    nohup python3 "\$MADUX_BRIDGE/proxy.py" >/dev/null 2>&1 &
-    sleep 1
+if ! bridge_ready; then
+    nohup python3 "\$MADUX_BRIDGE/proxy.py" >>"\$MADUX_BRIDGE/bridge.log" 2>&1 &
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+        bridge_ready && break
+        sleep 0.2
+    done
 fi
 python3 "\$MADUX_BRIDGE/patch_madium.py" "$MADIUM_EXE" >/dev/null 2>&1 || true
 exec "\$WINE" "$MADIUM_EXE" "\$@"

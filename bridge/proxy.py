@@ -1,23 +1,25 @@
 #!/usr/bin/env python3
-"""Local TLS bridge for Madium.
+"""Local HTTP bridge for Madium.
 
 Madium's server certificate has an empty subject field, which Wine's
-certificate verifier rejects.  This listens on 127.0.0.1:8443 with a
-certificate Wine trusts and forwards each request to the real server,
-rewriting the host in request headers and in response bodies so the app
-keeps talking to the real thing.
-
-Certs are expected next to this file: srv.pem, srv.key.
+certificate verifier rejects, so the app cannot talk to the real server
+directly under Wine.  This listens on 127.0.0.1:18443 as a plain HTTP
+server and forwards each request to the real server over verified TLS.
+The app is patched to use http://127.0.0.1:18443 instead of
+https://165.245.199.89, and responses have their URLs rewritten back to
+the bridge so downloads, login, patching and updates all still come from
+the real server.  Using plain HTTP locally means no certificate or
+certificate-store setup is needed in the Wine prefix.
 """
 import asyncio
 import ssl
-from pathlib import Path
 
-CERT_DIR = Path(__file__).resolve().parent
-LISTEN = ("127.0.0.1", 8443)
+LISTEN = ("127.0.0.1", 18443)
 UPSTREAM = ("165.245.199.89", 443)
-OLD = b"165.245.199.89"
-NEW = b"127.0.0.1:8443"
+OLD_HOST = b"165.245.199.89"
+NEW_AUTHORITY = b"127.0.0.1:18443"
+OLD_ORIGIN = b"https://165.245.199.89"
+NEW_ORIGIN = b"http://127.0.0.1:18443"
 REWRITE_TYPES = (b"json", b"text", b"html", b"javascript", b"xml", b"plain")
 
 
@@ -30,15 +32,19 @@ def rewrite_head(head):
     for line in head.split(b"\r\n"):
         low = line.lower()
         if low.startswith(b"host:"):
-            out.append(b"Host: 165.245.199.89")
+            out.append(b"Host: " + OLD_HOST)
+        elif low.startswith(b"accept-encoding:"):
+            # Keep upstream responses uncompressed so response rewriting is safe.
+            continue
         elif low.startswith((b"origin:", b"referer:")):
-            out.append(line.replace(NEW, OLD))
+            out.append(line.replace(NEW_ORIGIN, OLD_ORIGIN)
+                        .replace(NEW_AUTHORITY, OLD_HOST))
         else:
             out.append(line)
     return b"\r\n".join(out)
 
 
-async def read_body(reader, head):
+async def read_body(reader, head, decode_chunked=False, until_eof=False):
     clen = None
     chunked = False
     for line in head.split(b"\r\n"):
@@ -52,14 +58,28 @@ async def read_body(reader, head):
         while True:
             size_line = await reader.readuntil(b"\r\n")
             size = int(size_line.split(b";")[0], 16)
-            parts.append(size_line)
+            if not decode_chunked:
+                parts.append(size_line)
             if size == 0:
-                parts.append(await reader.readuntil(b"\r\n"))
+                # Consume optional trailers up to the terminating blank line.
+                while True:
+                    line = await reader.readuntil(b"\r\n")
+                    if line == b"\r\n":
+                        break
+                    if not decode_chunked:
+                        parts.append(line)
                 break
-            parts.append(await reader.readexactly(size + 2))
+            data = await reader.readexactly(size)
+            await reader.readexactly(2)  # trailing CRLF
+            if decode_chunked:
+                parts.append(data)
+            else:
+                parts.append(data + b"\r\n")
         return b"".join(parts)
-    if clen:
+    if clen is not None:
         return await reader.readexactly(clen)
+    if until_eof:
+        return await reader.read()
     return b""
 
 
@@ -68,6 +88,8 @@ async def pipe_request(cr, cw):
         head = await read_head(cr)
     except (asyncio.IncompleteReadError, ConnectionError):
         return False
+    request_line = head.split(b"\r\n", 1)[0]
+    method = request_line.split(b" ", 1)[0].upper()
     body = await read_body(cr, head)
     try:
         ur, uw = await asyncio.open_connection(
@@ -83,20 +105,32 @@ async def pipe_request(cr, cw):
     await uw.drain()
 
     rhead = await read_head(ur)
-    rbody = await read_body(ur, rhead)
+    status = rhead.split(b"\r\n", 1)[0]
+    no_body = method == b"HEAD" or any(
+        code in status for code in (b" 204 ", b" 304 "))
+    rbody = b"" if no_body else await read_body(
+        ur, rhead, decode_chunked=True, until_eof=True)
     ctype = b""
     for line in rhead.split(b"\r\n"):
         if line.lower().startswith(b"content-type:"):
             ctype = line.lower()
-    if any(t in ctype for t in REWRITE_TYPES) or not ctype:
-        rbody = rbody.replace(OLD, NEW)
-        rhead = rhead.replace(OLD, NEW)
+    if not no_body and (any(t in ctype for t in REWRITE_TYPES) or not ctype):
+        rbody = rbody.replace(OLD_ORIGIN, NEW_ORIGIN)
+        rbody = rbody.replace(OLD_HOST, NEW_AUTHORITY)
+    # Rewrite URLs in headers (Location, Content-Location, etc.) regardless
+    # of the body type.
+    rhead = rhead.replace(OLD_ORIGIN, NEW_ORIGIN)
+    rhead = rhead.replace(OLD_HOST, NEW_AUTHORITY)
+    if not no_body:
         hlines = []
         for line in rhead.split(b"\r\n"):
-            if line.lower().startswith(b"content-length:"):
-                line = b"Content-Length: " + str(len(rbody)).encode()
+            low = line.lower()
+            if low.startswith(b"content-length:") or low.startswith(b"transfer-encoding:"):
+                continue
             hlines.append(line)
+        # Rebuild the head with a fresh Content-Length for the decoded body.
         rhead = b"\r\n".join(hlines)
+        rhead = rhead[:-4] + b"\r\nContent-Length: " + str(len(rbody)).encode() + b"\r\n\r\n"
     cw.write(rhead + rbody)
     await cw.drain()
     uw.close()
@@ -114,10 +148,7 @@ async def handle(cr, cw):
 
 
 async def main():
-    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-    ctx.load_cert_chain(str(CERT_DIR / "srv.pem"), str(CERT_DIR / "srv.key"))
-    ctx.set_alpn_protocols(["http/1.1"])
-    server = await asyncio.start_server(handle, LISTEN[0], LISTEN[1], ssl=ctx)
+    server = await asyncio.start_server(handle, LISTEN[0], LISTEN[1])
     print("bridge listening on", LISTEN, flush=True)
     async with server:
         await server.serve_forever()
