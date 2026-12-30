@@ -681,6 +681,134 @@ if ! python3 "$BRIDGE_DIR/patch_madium.py" "$MADIUM_EXE"; then
     fi
 fi
 
+# --- Roblox fallback ------------------------------------------------------
+# Newer Roblox builds hang under Wine after the forced update. Pin the last
+# build verified to launch (0.751.0.7511602) and make sure Roblox's updater
+# executable is absent from that version folder, otherwise Roblox replaces it
+# with the latest build before the player window opens.
+ROBLOX_PIN_VERSION="${MADUX_ROBLOX_VERSION:-0.751.0.7511602}"
+ROBLOX_PIN_GUID="${MADUX_ROBLOX_GUID:-version-c1f9d027352b4852}"
+ROBLOX_PIN_SHA256="4364b9ff5d7429ba340d7e2f1f0eabae3bd3f960265fa66914334135e48c1882"
+ROBLOX_PIN_ARCHIVE="$CACHE/roblox-patches-$ROBLOX_PIN_VERSION.tar.gz"
+if [ "${MADUX_NO_ROBLOX_PIN:-0}" != "1" ]; then
+    WINUSER="$(basename "$(dirname "$(dirname "$(dirname "$MADIUM_DIR")")")")"
+    ROBLOX_DIR="$PREFIX/drive_c/users/$WINUSER/AppData/Local/Roblox"
+    ROBLOX_PIN_DIR="$ROBLOX_DIR/Versions/$ROBLOX_PIN_GUID"
+    NEED_PIN=0
+    for f in RobloxPlayerBeta.exe RobloxPlayerBeta.dll RobloxPlayerBeta_old.dll Madium.dll cache.bin; do
+        [ -f "$ROBLOX_PIN_DIR/$f" ] || NEED_PIN=1
+    done
+    if [ "$NEED_PIN" = 1 ]; then
+        log "Roblox: installing fallback $ROBLOX_PIN_VERSION"
+        # Base build comes straight from Roblox's CDN (fast); only the small
+        # Madium-patched files are downloaded from the Madux release.
+        if [ ! -f "$ROBLOX_PIN_DIR/RobloxPlayerBeta.exe" ]; then
+            python3 - "$ROBLOX_PIN_GUID" "$ROBLOX_PIN_DIR" "$CACHE" <<'PY' || log "Roblox: base build download failed"
+import hashlib, os, shutil, sys, urllib.request, zipfile
+guid, dest, cache = sys.argv[1:4]
+cdn = "https://setup-aws.rbxcdn.com"
+def get(url):
+    req = urllib.request.Request(url, headers={"User-Agent": "Madux/1.0"})
+    with urllib.request.urlopen(req, timeout=120) as r:
+        return r.read()
+def md5(path):
+    h = hashlib.md5()
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+zdir = os.path.join(cache, "roblox-" + guid)
+os.makedirs(zdir, exist_ok=True)
+os.makedirs(dest, exist_ok=True)
+manifest = get("%s/%s-rbxPkgManifest.txt" % (cdn, guid)).decode("utf-8").splitlines()
+if not manifest or manifest[0].strip() != "v0":
+    raise SystemExit("unexpected package manifest")
+for i in range(1, len(manifest), 4):
+    name, want = manifest[i].strip(), manifest[i + 1].strip()
+    if name == "RobloxPlayerInstaller.exe":
+        continue
+    path = os.path.join(zdir, name)
+    if not (os.path.isfile(path) and md5(path) == want):
+        with open(path, "wb") as fh:
+            fh.write(get("%s/%s-%s" % (cdn, guid, name)))
+    if md5(path) != want:
+        raise SystemExit("md5 mismatch for " + name)
+    with zipfile.ZipFile(path) as z:
+        for info in z.infolist():
+            rel = info.filename.replace("\\", "/").lstrip("/")
+            if not rel or rel.endswith("/"):
+                continue
+            out = os.path.normpath(os.path.join(dest, rel))
+            if not out.startswith(dest + os.sep):
+                raise SystemExit("unsafe path in " + name)
+            os.makedirs(os.path.dirname(out), exist_ok=True)
+            with z.open(info) as src, open(out, "wb") as dst:
+                shutil.copyfileobj(src, dst)
+PY
+        fi
+        PARTS_OK=1
+        for i in $(seq 0 11); do
+            PART="roblox-patches.part$(printf '%02d' "$i")"
+            DEST_PART="$CACHE/$PART"
+            if ! fetch "https://github.com/$REPO_SLUG/releases/download/roblox-$ROBLOX_PIN_VERSION/$PART" "$DEST_PART"; then
+                rm -f "$DEST_PART"
+                PARTS_OK=0
+                break
+            fi
+        done
+        if [ "$PARTS_OK" = 1 ]; then
+            cat "$CACHE"/roblox-patches.part* > "$ROBLOX_PIN_ARCHIVE"
+            SUM="$(python3 -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "$ROBLOX_PIN_ARCHIVE")"
+            if [ "$SUM" = "$ROBLOX_PIN_SHA256" ]; then
+                mkdir -p "$ROBLOX_PIN_DIR"
+                if ! tar -xzf "$ROBLOX_PIN_ARCHIVE" -C "$ROBLOX_PIN_DIR"; then
+                    log "Roblox: fallback patches did not unpack"
+                fi
+            else
+                rm -f "$ROBLOX_PIN_ARCHIVE" "$CACHE"/roblox-patches.part*
+                log "Roblox: fallback patch checksum mismatch"
+            fi
+        else
+            rm -f "$ROBLOX_PIN_ARCHIVE"
+            log "Roblox: fallback patch download failed"
+        fi
+    fi
+    if [ -f "$ROBLOX_PIN_DIR/RobloxPlayerBeta.exe" ]; then
+        # Roblox skips its forced update when this file is missing.
+        if [ -f "$ROBLOX_PIN_DIR/RobloxPlayerInstaller.exe" ]; then
+            mv -f "$ROBLOX_PIN_DIR/RobloxPlayerInstaller.exe" \
+                "$ROBLOX_PIN_DIR/RobloxPlayerInstaller.exe.disabled" 2>/dev/null || true
+        fi
+        log "Roblox: pinning $ROBLOX_PIN_VERSION ($ROBLOX_PIN_GUID)"
+        SETTINGS="$MADIUM_DIR/Config/settings.json"
+        mkdir -p "$(dirname "$SETTINGS")"
+        python3 - "$SETTINGS" "$WINUSER" "$ROBLOX_PIN_GUID" "$MADIUM_DIR/Installer/install-state.json" <<'PY'
+import json, os, sys
+settings, user, guid, state = sys.argv[1:5]
+want = "C:\\users\\%s\\AppData\\Local\\Roblox\\Versions\\%s" % (user, guid)
+try:
+    with open(settings, encoding="utf-8") as fh:
+        data = json.load(fh)
+except Exception:
+    data = {}
+data["roblox.install_path"] = want
+with open(settings, "w", encoding="utf-8") as fh:
+    json.dump(data, fh, indent=2)
+if os.path.isfile(state):
+    try:
+        with open(state, encoding="utf-8") as fh:
+            st = json.load(fh)
+        st["robloxVersion"] = guid
+        with open(state, "w", encoding="utf-8") as fh:
+            json.dump(st, fh, indent=2)
+    except Exception:
+        pass
+PY
+    else
+        log "warning: Roblox fallback was not installed; Roblox will keep using the current build"
+    fi
+fi
+
 # --- launcher -------------------------------------------------------------
 LAUNCHER="$HOME/.local/bin/madux"
 mkdir -p "$(dirname "$LAUNCHER")"
