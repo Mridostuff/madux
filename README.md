@@ -14,6 +14,7 @@ handed to someone else as one command.
 - The vkd3d DLLs Roblox's Direct3D path needs
 - Madium itself, through Madium's own Windows installer
 - A local HTTP bridge on `127.0.0.1:18443`
+- A small Wine compatibility helper for the newest Roblox builds
 - A `madux` launcher and a desktop entry
 
 ## Why there is a bridge
@@ -56,6 +57,20 @@ with system Wine).
 The launcher also makes sure the bridge on `127.0.0.1:18443` is the
 Madux bridge: if another process is listening there, it is stopped and the
 Madux bridge is started.
+
+## Why there is a Wine compatibility helper
+
+Recent Roblox builds start with a loader (`RobloxPlayerBeta.dll`) that asks
+Wine for `ProcessMitigationPolicy` (`NtQueryInformationProcess` information
+class 52). Wine does not implement that query, so the loader gives up with
+exit code `90` after about 20 seconds and no Roblox window or player log
+appears. Older Roblox builds do not make that check.
+
+The installer builds `ntqueryfix.so` (or copies the prebuilt one when there is
+no C compiler) into the Madux home directory. The `madux` launcher loads it
+with `LD_PRELOAD` for Wine only, so the helper answers just that one query and
+leaves the Wine prefix and Roblox files untouched. Roblox launched by Madium
+inherits it automatically.
 
 ## Requirements
 
@@ -129,6 +144,10 @@ existing install, run the same install command again.
   exe and bridge are used.
 - **Roblox closes before a window**: missing vkd3d DLLs in the prefix, or the
   Roblox build is not the one Madium patched.
+- **Newest Roblox exits with code 90 after ~20 seconds**: the Wine
+  compatibility helper was not installed or not loaded. Re-run the install
+  command, then start Madium through `madux` so Roblox inherits the helper.
+  Check that `~/.local/share/madux/ntqueryfix.so` exists.
 - **Installer dependency screen** (`Madium needs a few things first`, e.g.
   `vc86`): click **Download**. It usually wants the 32-bit VC++ runtime; the
   script installs both the 64-bit and 32-bit ones when either is missing.
@@ -138,6 +157,8 @@ existing install, run the same install command again.
 - `install.sh` - the installer
 - `bridge/proxy.py` - the local HTTP bridge
 - `bridge/patch_madium.py` - re-applies the exe fixes
+- `wine/ntqueryfix.c` - source for the newest-Roblox Wine compatibility helper
+- `wine/ntqueryfix.so` - prebuilt copy used when no C compiler is installed
 - `bridge/*.pem`, `bridge/*.key`, `bridge/ca-*.reg` - old TLS bridge files,
   no longer used by the installer
 - `madium-favicon.png` - menu icon

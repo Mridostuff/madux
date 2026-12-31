@@ -629,6 +629,25 @@ log "installing the local bridge"
 cp "$SRC/bridge/proxy.py" "$SRC/bridge/patch_madium.py" "$BRIDGE_DIR/"
 start_bridge || true
 
+# --- Wine fix ---------------------------------------------------------------
+# New Roblox builds ask Wine for ProcessMitigationPolicy (information class 52),
+# which Wine does not implement; Roblox then exits with code 90. Build a tiny
+# LD_PRELOAD helper that answers that one query. Fall back to the prebuilt copy
+# when the machine has no C compiler.
+WINE_FIX="$MADUX_HOME/ntqueryfix.so"
+if command -v cc >/dev/null 2>&1 \
+    && cc -shared -fPIC -O2 -pthread -o "$WINE_FIX.tmp" "$SRC/wine/ntqueryfix.c" -ldl >/dev/null 2>&1; then
+    mv -f "$WINE_FIX.tmp" "$WINE_FIX"
+    log "Wine Roblox compatibility fix: built"
+elif [ -f "$SRC/wine/ntqueryfix.so" ] && cp "$SRC/wine/ntqueryfix.so" "$WINE_FIX.tmp" 2>/dev/null; then
+    chmod 755 "$WINE_FIX.tmp"
+    mv -f "$WINE_FIX.tmp" "$WINE_FIX"
+    log "Wine Roblox compatibility fix: prebuilt"
+else
+    rm -f "$WINE_FIX.tmp"
+    log "warning: could not install the Wine Roblox compatibility fix; newest Roblox may exit with code 90"
+fi
+
 # --- Madium -----------------------------------------------------------------
 INSTALL_MADIUM=0
 if [ -f "$MADIUM_EXE" ]; then
@@ -725,6 +744,11 @@ if ! bridge_ready; then
     done
 fi
 python3 "\$MADUX_BRIDGE/patch_madium.py" "$MADIUM_EXE" >/dev/null 2>&1 || true
+# New Roblox builds need Wine's NtQueryInformationProcess class 52 answered.
+# Load the helper only for Wine (not for the bridge/patch Python processes).
+if [ -f "$WINE_FIX" ]; then
+    export LD_PRELOAD="$WINE_FIX\${LD_PRELOAD:+:\$LD_PRELOAD}"
+fi
 exec "\$WINE" "$MADIUM_EXE" "\$@"
 LAUNCH
 chmod +x "$LAUNCHER"
