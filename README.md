@@ -12,11 +12,6 @@ handed to someone else as one command.
 - On a fresh install, a prebuilt Madium environment is unpacked first: it is
   the only configuration verified to render under Wine
 - The vkd3d DLLs Roblox's Direct3D path needs
-- A pinned, already-patched Roblox fallback (`0.751.0.7511602`,
-  `version-c1f9d027352b4852`) with `RobloxPlayerInstaller.exe` removed so
-  Roblox does not force-update to a newer build that hangs under Wine
-  (disable with `MADUX_NO_ROBLOX_PIN=1`, or override with
-  `MADUX_ROBLOX_VERSION` / `MADUX_ROBLOX_GUID`)
 - Madium itself, through Madium's own Windows installer
 - A local HTTP bridge on `127.0.0.1:18443`
 - A `madux` launcher and a desktop entry
@@ -119,9 +114,8 @@ already installed).
 ## Updating
 
 Nothing to do. Madium can update itself; the next `madux` start re-patches the
-new exe. Roblox is pinned to the known-good fallback build above; re-running
-the installer re-checks it and re-points Madium at it. To repair an existing
-install, run the same install command again.
+new exe. Roblox versions are downloaded and patched by Madium. To repair an
+existing install, run the same install command again.
 
 ## Troubleshooting
 
