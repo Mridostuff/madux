@@ -622,6 +622,38 @@ if [ -d "$PROTON/files/lib/vkd3d/x86_64-windows" ]; then
     cp "$PROTON/files/lib/vkd3d/i386-windows/"*.dll "$PREFIX/drive_c/windows/syswow64/" 2>/dev/null || true
 fi
 
+# --- Wine fonts -------------------------------------------------------------
+# Wine can leave the core fonts in the Fonts registry keys as bare file names
+# instead of full paths. Madium then recurses in UISettings::get_TextScaleFactor
+# and shows a pure white window. Point those entries at the real font files.
+FONT_DIR=""
+if [ -d "$PROTON/files/share/wine/fonts" ]; then
+    FONT_DIR="$PROTON/files/share/wine/fonts"
+else
+    WINE_PREFIX_DIR="$(cd "$(dirname "$WINE")/.." 2>/dev/null && pwd -P || true)"
+    if [ -n "$WINE_PREFIX_DIR" ] && [ -d "$WINE_PREFIX_DIR/share/wine/fonts" ]; then
+        FONT_DIR="$WINE_PREFIX_DIR/share/wine/fonts"
+    elif [ -d /usr/share/wine/fonts ]; then
+        FONT_DIR=/usr/share/wine/fonts
+    fi
+fi
+if [ -n "$FONT_DIR" ] && [ -f "$PREFIX/system.reg" ]; then
+    FONT_REG="$MADUX_HOME/fix-wine-fonts.reg"
+    if python3 "$SRC/wine/fix_fonts.py" "$PREFIX/system.reg" "$FONT_DIR" "$FONT_REG" >/dev/null; then
+        if [ -s "$FONT_REG" ]; then
+            WIN_FONT_REG="Z:$(printf '%s' "$FONT_REG" | sed 's#/#\\#g')"
+            if "$WINE" reg import "$WIN_FONT_REG" >/dev/null 2>&1; then
+                log "Wine fonts: fixed relative font paths"
+            else
+                log "warning: could not fix relative Wine font paths"
+            fi
+        fi
+    else
+        log "warning: could not check Wine font paths"
+    fi
+    rm -f "$FONT_REG"
+fi
+
 # --- bridge -----------------------------------------------------------------
 # Install and start the bridge before Madium can be launched by its installer,
 # so the very first setup screen can reach the server.

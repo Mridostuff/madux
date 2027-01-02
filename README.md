@@ -15,6 +15,8 @@ handed to someone else as one command.
 - Madium itself, through Madium's own Windows installer
 - A local HTTP bridge on `127.0.0.1:18443`
 - A small Wine compatibility helper for the newest Roblox builds
+- Full paths for Wine's core font registry entries (bare file names make
+  Madium show a pure white window)
 - A `madux` launcher and a desktop entry
 
 ## Why there is a bridge
@@ -71,6 +73,18 @@ no C compiler) into the Madux home directory. The `madux` launcher loads it
 with `LD_PRELOAD` for Wine only, so the helper answers just that one query and
 leaves the Wine prefix and Roblox files untouched. Roblox launched by Madium
 inherits it automatically.
+
+## Why relative Wine fonts show a white window
+
+Wine can create the Fonts keys under `HKLM\Software\Microsoft\Windows NT`
+(and its 32-bit/`CurrentVersion` counterparts) with bare file names such as
+`arial.ttf` instead of full paths. When Madium reads the system text scale,
+Wine's missing font lookup recurses until the stack overflows, and the app
+window stays pure white.
+
+On every run, `wine/fix_fonts.py` finds those relative entries and points
+them at the real font files shipped with Proton/Wine using absolute `Z:` paths.
+Existing installs are repaired by running the same install command again.
 
 ## Requirements
 
@@ -136,7 +150,9 @@ existing install, run the same install command again.
 
 - **Black or white app window right after launch**: wait 40-80 seconds
   first, the embedded browser is slow to paint on the first start. If it
-  stays blank, see the notes under [Install](#install).
+  stays pure white, Wine's relative font registry entries are the cause;
+  re-run the install command to repair them. For a black window see the
+  notes under [Install](#install).
 - **Server unreachable inside the app**: check the bridge is up
   (`ss -ltn | grep 18443`) and that the exe is patched
   (`python3 bridge/patch_madium.py /path/to/Madium.exe`). If Madium is still
@@ -159,6 +175,7 @@ existing install, run the same install command again.
 - `bridge/patch_madium.py` - re-applies the exe fixes
 - `wine/ntqueryfix.c` - source for the newest-Roblox Wine compatibility helper
 - `wine/ntqueryfix.so` - prebuilt copy used when no C compiler is installed
+- `wine/fix_fonts.py` - repairs relative Wine font registry entries
 - `bridge/*.pem`, `bridge/*.key`, `bridge/ca-*.reg` - old TLS bridge files,
   no longer used by the installer
 - `madium-favicon.png` - menu icon
